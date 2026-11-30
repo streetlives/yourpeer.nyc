@@ -10,7 +10,6 @@ import { useMemo, useState } from "react";
 import { ScheduleData, YourPeerLegacyScheduleData } from "./common";
 import {
   DaySchedule,
-  describeDayHours,
   getDaySchedule,
   getRelevantHours,
   newYorkDate,
@@ -56,7 +55,7 @@ export function cellLines(day: DaySchedule, now: Date): string[] {
 }
 
 function describeDay(day: DaySchedule): string {
-  const hours = isOpen(day) ? describeDayHours(day) : "Closed";
+  const hours = isOpen(day) ? day.hours.join(", ") : "Closed";
   const label = day.special?.label ? ` (${day.special.label})` : "";
   return `${hours}${label}`;
 }
@@ -218,11 +217,9 @@ export default function ServiceCalendar({
         <span className="font-medium">{selectedHeading}</span>{" "}
         {describeDay(selectedDay)}
       </p>
-      {selectedDay.notes.map((note) => (
-        <p key={note} className="text-sm font-medium mt-1">
-          {note}
-        </p>
-      ))}
+      {selectedDay.note ? (
+        <p className="text-sm font-medium mt-1">{selectedDay.note}</p>
+      ) : undefined}
     </div>
   );
 }

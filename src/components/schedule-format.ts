@@ -80,8 +80,6 @@ const allRows = (schedule: YourPeerLegacyScheduleData): ScheduleData[] =>
 export interface Interval {
   open: number;
   close: number;
-  // A note shown beside these hours: see getNotesBesideTimes.
-  note?: string;
 }
 
 // weekday (1 = Monday ... 7 = Sunday) -> sorted, merged intervals.
@@ -111,34 +109,6 @@ function toInterval(opensAt: string, closesAt: string): Interval {
   return { open, close };
 }
 
-// Open rows' notes that are for only part of a day's hours, e.g. "Seniors" on
-// 9–10 AM when 10 AM–2 PM is for everyone. These are shown beside their times
-// wherever they appear; getScheduleNotes lists the rest.
-function getNotesBesideTimes(rows: ScheduleData[]): Set<string> {
-  const notesByDay = new Map<number, Set<string>>();
-  rows
-    .filter((row) => !row.closed && row.opens_at && row.closes_at)
-    .forEach((row) => {
-      const day = toWeekday(row.weekday!);
-      const notes = notesByDay.get(day) || new Set<string>();
-      notesByDay.set(day, notes.add(row.description?.trim() || ""));
-    });
-  return new Set(
-    Array.from(notesByDay.values())
-      .filter((notes) => notes.size > 1)
-      .flatMap((notes) => Array.from(notes))
-      .filter(Boolean),
-  );
-}
-
-// The row's hours, with its note if that's one to show beside them.
-function rowInterval(row: ScheduleData, notesBeside: Set<string>): Interval {
-  const interval = toInterval(row.opens_at, row.closes_at);
-  const note = row.description?.trim();
-  return note && notesBeside.has(note) ? { ...interval, note } : interval;
-}
-
-// Joins hours that meet or overlap, unless their notes differ.
 function mergeIntervals(intervals: Interval[]): Interval[] {
   const sorted = [...intervals].sort(
     (a, b) => a.open - b.open || a.close - b.close,
@@ -146,7 +116,7 @@ function mergeIntervals(intervals: Interval[]): Interval[] {
   const merged: Interval[] = [];
   for (const interval of sorted) {
     const last = merged[merged.length - 1];
-    if (last && interval.open <= last.close && interval.note === last.note) {
+    if (last && interval.open <= last.close) {
       last.close = Math.max(last.close, interval.close);
     } else {
       merged.push({ ...interval });
@@ -157,7 +127,6 @@ function mergeIntervals(intervals: Interval[]): Interval[] {
 
 export function normalizeSchedule(
   schedule: YourPeerLegacyScheduleData,
-  notesBeside: Set<string> = new Set(),
 ): NormalizedSchedule {
   const byDay: Record<number, Interval[]> = {};
   Object.entries(schedule || {}).forEach(([weekday, hours]) => {
@@ -177,7 +146,7 @@ export function normalizeSchedule(
           getOrdinals(hour, day).length === 0 &&
           !repeatsEveryFew(hour),
       )
-      .map((hour) => rowInterval(hour, notesBeside));
+      .map((hour) => toInterval(hour.opens_at, hour.closes_at));
     byDay[day] = [...(byDay[day] || []), ...intervals];
   });
 
@@ -194,8 +163,7 @@ export function normalizeSchedule(
 // Overnight hours are usually entered as two rows split at midnight, e.g.
 // Monday 21:00–23:59 and Tuesday 00:00–06:00. Join a day's last interval with
 // the next morning's hours when they meet or overlap, so they read
-// "9 PM–6 AM (next day)". Days open all day, and hours whose notes differ, are
-// left as they are.
+// "9 PM–6 AM (next day)". Days open all day are left as they are.
 function joinOvernightIntervals(normalized: NormalizedSchedule) {
   for (let day = 1; day <= 7; day++) {
     const intervals = normalized[day];
@@ -208,8 +176,7 @@ function joinOvernightIntervals(normalized: NormalizedSchedule) {
     while (
       morning.length &&
       morning[0].close < MINUTES_PER_DAY &&
-      morning[0].open <= last.close - MINUTES_PER_DAY &&
-      morning[0].note === last.note
+      morning[0].open <= last.close - MINUTES_PER_DAY
     ) {
       const joined = morning.shift()!;
       last.close = Math.max(last.close, joined.close + MINUTES_PER_DAY);
@@ -227,11 +194,6 @@ export function isOpen24_7(normalized: NormalizedSchedule): boolean {
     ),
   );
 }
-
-// Whether to say just "24/7", which would leave out notes beside times.
-const readsAs24_7 = (normalized: NormalizedSchedule) =>
-  isOpen24_7(normalized) &&
-  !Object.values(normalized).some((day) => day.some(({ note }) => note));
 
 export function formatTime(minutes: number): string {
   const minuteOfDay = minutes % MINUTES_PER_DAY;
@@ -267,10 +229,6 @@ function formatInterval({ open, close }: Interval): string {
   const range = `${shortStart}–${end}`;
   return close > MINUTES_PER_DAY ? `${range} (next day)` : range;
 }
-
-// "9–10 AM (Seniors)", or just the hours when they have no note.
-const formatIntervalWithNote = (interval: Interval) =>
-  `${formatInterval(interval)}${interval.note ? ` (${interval.note})` : ""}`;
 
 // "A", "A and B", "A, B, and C" (with the Oxford comma).
 function joinWithAnd(items: string[]): string {
@@ -362,9 +320,7 @@ function formatDays(
 }
 
 function intervalsKey(intervals: Interval[]): string {
-  return JSON.stringify(
-    intervals.map(({ open, close, note }) => [open, close, note]),
-  );
+  return intervals.map(({ open, close }) => `${open}-${close}`).join(",");
 }
 
 // "Mon–Sat: 9 AM–5 PM" phrases for the rows that repeat every week, plus a
@@ -377,7 +333,7 @@ function formatWeekly(normalized: NormalizedSchedule): {
   if (!days.length) {
     return { phrases: [], notes: [] };
   }
-  if (readsAs24_7(normalized)) {
+  if (isOpen24_7(normalized)) {
     return { phrases: ["Open 24/7"], notes: [] };
   }
 
@@ -399,7 +355,7 @@ function formatWeekly(normalized: NormalizedSchedule): {
       return {
         // Groups read in weekly order; "Daily" leads.
         sortKey: groupDays.length >= 6 ? 0 : dayRuns(groupDays)[0][0],
-        text: `${label}: ${joinWithAnd(normalized[groupDays[0]].map(formatIntervalWithNote))}`,
+        text: `${label}: ${joinWithAnd(normalized[groupDays[0]].map(formatInterval))}`,
       };
     })
     .sort((a, b) => a.sortKey - b.sortKey)
@@ -438,10 +394,7 @@ const capitalize = (text: string) => text[0].toUpperCase() + text.slice(1);
 // month: 9 AM–5 PM". Several weekdays with the same ordinal cover a week of
 // the month (1MO…1SU are the 1st–7th), so they read "First week of the
 // month: Mon–Sat 24 hours, Sun 11 AM–12 PM" instead of one phrase per day.
-function formatMonthly(
-  rows: ScheduleData[],
-  notesBeside: Set<string>,
-): string[] {
+function formatMonthly(rows: ScheduleData[]): string[] {
   const byOrdinal = new Map<number, YourPeerLegacyScheduleData>();
   rows.forEach((row) => {
     if (row.closed || !row.opens_at || !row.closes_at) {
@@ -466,7 +419,7 @@ function formatMonthly(
     { singleDay: number | null; body: string; ordinals: number[] }
   >();
   byOrdinal.forEach((schedule, ordinal) => {
-    const normalized = normalizeSchedule(schedule, notesBeside);
+    const normalized = normalizeSchedule(schedule);
     const days = Object.keys(normalized).map((day) => parseInt(day, 10));
     if (!days.length) return;
 
@@ -474,8 +427,8 @@ function formatMonthly(
     let body: string;
     if (days.length === 1) {
       singleDay = days[0];
-      body = joinWithAnd(normalized[singleDay].map(formatIntervalWithNote));
-    } else if (readsAs24_7(normalized)) {
+      body = joinWithAnd(normalized[singleDay].map(formatInterval));
+    } else if (isOpen24_7(normalized)) {
       body = "open 24 hours every day";
     } else {
       const { phrases, notes } = formatWeekly(normalized);
@@ -530,10 +483,7 @@ function everyNth(interval: number): string {
 // Rows that repeat every few weeks or months: "Every other week: Fri 9 AM–5
 // PM", "2nd Friday of every 3rd month: 9 AM–5 PM", "Every other month: Mon
 // 10 AM–2 PM".
-function formatEveryFew(
-  rows: ScheduleData[],
-  notesBeside: Set<string>,
-): string[] {
+function formatEveryFew(rows: ScheduleData[]): string[] {
   const groups = new Map<string, ScheduleData[]>();
   rows.forEach((row) => {
     if (row.closed || !row.opens_at || !row.closes_at) return;
@@ -552,11 +502,11 @@ function formatEveryFew(
         plain[weekday] = [...(plain[weekday] || []), row];
       });
     return [
-      ...formatWeekly(normalizeSchedule(plain, notesBeside)).phrases.map(
+      ...formatWeekly(normalizeSchedule(plain)).phrases.map(
         (phrase) =>
           `${capitalize(every)} ${unit}: ${phrase.replace(": ", " ")}`,
       ),
-      ...formatMonthly(ordinal, notesBeside).map((phrase) =>
+      ...formatMonthly(ordinal).map((phrase) =>
         phrase.replace("of the month", `of ${every} month`),
       ),
     ];
@@ -665,15 +615,11 @@ export function formatSchedule(
   specialHours: ScheduleData[] = [],
 ): string | null {
   const rows = allRows(schedule);
-  const notesBeside = getNotesBesideTimes(rows);
-  const weekly = formatWeekly(normalizeSchedule(schedule, notesBeside));
+  const weekly = formatWeekly(normalizeSchedule(schedule));
   const phrases = [
     ...weekly.phrases,
-    ...formatMonthly(
-      rows.filter((row) => !repeatsEveryFew(row)),
-      notesBeside,
-    ),
-    ...formatEveryFew(rows.filter(repeatsEveryFew), notesBeside),
+    ...formatMonthly(rows.filter((row) => !repeatsEveryFew(row))),
+    ...formatEveryFew(rows.filter(repeatsEveryFew)),
   ];
   if (!phrases.length) {
     // Only dated hours, e.g. a one-time event: "Open November 14: 10 AM–2 PM."
@@ -692,32 +638,42 @@ export function formatSchedule(
   return [...phrases, ...notes].join("\n");
 }
 
-// Notes the street team wrote on time ranges (HSDS schedule.description),
-// e.g. "Please come no later than 5 PM. Consider lining up early." A note
-// that applies to only some open days is labelled with them: "Fri: …". Notes
-// for part of a day's hours are left out: formatSchedule has them beside the
-// times.
+// The one note for a day's rows (HSDS schedule.description), e.g. "Please come
+// no later than 5 PM. Consider lining up early." The editor saves it on each of
+// the day's rows. Rows saved when each time range had its own note can differ,
+// so those are joined in order of opening time: "Seniors; Everyone".
+function getDayNote(rows: ScheduleData[]): string | null {
+  const notes = [...rows]
+    .sort((a, b) => a.opens_at.localeCompare(b.opens_at))
+    .map((row) => row.description?.trim())
+    .filter(Boolean);
+  return Array.from(new Set(notes)).join("; ") || null;
+}
+
+// Each open day's note, once for all the days that share it. A note that
+// applies to only some open days is labelled with them: "Fri: …".
 export function getScheduleNotes(
   schedule: YourPeerLegacyScheduleData,
 ): string[] {
   const rows = allRows(schedule).filter(
     (row) => !row.closed && row.opens_at && row.closes_at,
   );
-  const notesBeside = getNotesBesideTimes(rows);
-  const openDays = new Set(rows.map((row) => toWeekday(row.weekday!)));
-  const daysByNote = new Map<string, Set<number>>();
+  const rowsByDay = new Map<number, ScheduleData[]>();
   rows.forEach((row) => {
-    const note = row.description?.trim();
-    if (!note || notesBeside.has(note)) return;
-    const days = daysByNote.get(note) || new Set<number>();
-    days.add(toWeekday(row.weekday!));
-    daysByNote.set(note, days);
+    const day = toWeekday(row.weekday!);
+    rowsByDay.set(day, [...(rowsByDay.get(day) || []), row]);
+  });
+  const openDays = new Set(rowsByDay.keys());
+  const daysByNote = new Map<string, number[]>();
+  rowsByDay.forEach((dayRows, day) => {
+    const note = getDayNote(dayRows);
+    if (note) daysByNote.set(note, [...(daysByNote.get(note) || []), day]);
   });
 
   return Array.from(daysByNote.entries()).map(([note, days]) =>
-    days.size === openDays.size
+    days.length === openDays.size
       ? note
-      : `${formatDays(Array.from(days), openDays).label}: ${note}`,
+      : `${formatDays(days, openDays).label}: ${note}`,
   );
 }
 
@@ -872,13 +828,12 @@ export interface DaySchedule {
   date: string; // YYYY-MM-DD
   // e.g. ["9 AM–12 PM", "1–5 PM"]; empty when closed.
   hours: string[];
-  // The same ranges in minutes since the start of the day, with any notes to
-  // show beside them.
+  // The same ranges in minutes since the start of the day.
   intervals: Interval[];
   // Set when special hours replace the regular hours on this date.
   special: { label: string | null; closed: boolean } | null;
-  // Notes on the whole day's hours.
-  notes: string[];
+  // The day's note; null when special hours replace its regular hours.
+  note: string | null;
 }
 
 // The hours on one date (YYYY-MM-DD), for the calendar view.
@@ -890,38 +845,27 @@ export function getDaySchedule(
   const rows = allRows(schedule);
   const day = parseDate(date);
   const { open, special } = rowsForDate(rows, specialHours, day);
-  const notesBeside = getNotesBesideTimes(rows);
-  // Special hours' descriptions name the day ("Thanksgiving"): see `special`.
-  const openIntervals = open.map((row) =>
-    special.length
-      ? toInterval(row.opens_at, row.closes_at)
-      : rowInterval(row, notesBeside),
-  );
   // Hours that run past midnight the day before carry on into this one,
   // e.g. Friday 8 PM–2 AM shows Saturday as open 12–2 AM. Special hours on
   // this date replace everything on it, so a closure ends them at midnight.
   const carriedOver = special.length
     ? []
     : rowsForDate(rows, specialHours, addDays(day, -1))
-        .open.map((row) => rowInterval(row, notesBeside))
+        .open.map((row) => toInterval(row.opens_at, row.closes_at))
         .filter(({ close }) => close > MINUTES_PER_DAY)
-        .map((interval) => ({
-          ...interval,
-          open: 0,
-          close: interval.close - MINUTES_PER_DAY,
-        }));
-  const intervals = mergeIntervals([...carriedOver, ...openIntervals]);
+        .map(({ close }) => ({ open: 0, close: close - MINUTES_PER_DAY }));
+  const intervals = mergeIntervals([
+    ...carriedOver,
+    ...open.map((row) => toInterval(row.opens_at, row.closes_at)),
+  ]);
   // Overnight hours entered as two rows split at midnight (Monday 21:00–23:59
   // and Tuesday 00:00–06:00) read "9 PM–6 AM (next day)", as in the weekly
   // sentence. Days open all day are left as they are.
   const last = intervals[intervals.length - 1];
   if (last && last.open > 0 && last.close === MINUTES_PER_DAY) {
     const morning = rowsForDate(rows, specialHours, addDays(day, 1))
-      .open.map((row) => rowInterval(row, notesBeside))
-      .find(
-        ({ open, close, note }) =>
-          open === 0 && close < MINUTES_PER_DAY && note === last.note,
-      );
+      .open.map((row) => toInterval(row.opens_at, row.closes_at))
+      .find(({ open, close }) => open === 0 && close < MINUTES_PER_DAY);
     if (morning) last.close += morning.close;
   }
   const unique = (items: (string | null | undefined)[]) =>
@@ -938,17 +882,9 @@ export function getDaySchedule(
           closed: !open.length,
         }
       : null,
-    notes: special.length
-      ? []
-      : unique(open.map((row) => row.description)).filter(
-          (note) => !notesBeside.has(note),
-        ),
+    note: special.length ? null : getDayNote(open),
   };
 }
-
-// All of a day's hours, with their notes: "9–10 AM (Seniors), 10 AM–2 PM".
-export const describeDayHours = (day: DaySchedule): string =>
-  day.intervals.map(formatIntervalWithNote).join(", ");
 
 // Today's date in New York, as YYYY-MM-DD.
 export function newYorkDate(now: Date): string {
