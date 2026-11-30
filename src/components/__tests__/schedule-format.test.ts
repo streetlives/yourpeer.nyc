@@ -1,5 +1,6 @@
 import { describe, test, expect } from "vitest";
 import {
+  describeDayHours,
   formatSchedule,
   getOpenStatus,
   getScheduleNotes,
@@ -805,6 +806,126 @@ describe("getScheduleNotes", () => {
 
   test("no notes", () => {
     expect(getScheduleNotes({ 1: [withNote(null)] })).toEqual([]);
+  });
+});
+
+describe("notes for part of a day's hours", () => {
+  const range = (
+    opensAt: string,
+    closesAt: string,
+    description: string | null = null,
+    extra: Partial<ScheduleData> = {},
+  ): ScheduleData => ({ ...hours(opensAt, closesAt), description, ...extra });
+  const seniors = range("09:00:00", "10:00:00", "Seniors");
+  const everyone = range("10:00:00", "14:00:00", "Everyone");
+  const onDays = (days: number[], ...rows: ScheduleData[]) =>
+    Object.fromEntries(days.map((day) => [day, rows]));
+
+  test("are beside their times, and not listed again", () => {
+    const schedule = onDays(MON_TO_FRI, seniors, everyone);
+    expect(formatSchedule(schedule)).toBe(
+      "Mon–Fri: 9–10 AM (Seniors) and 10 AM–2 PM (Everyone)",
+    );
+    expect(getScheduleNotes(schedule)).toEqual([]);
+  });
+
+  test("keep touching hours without a note apart", () => {
+    const rest = range("10:00:00", "14:00:00");
+    expect(formatSchedule(onDays(MON_TO_FRI, seniors, rest))).toBe(
+      "Mon–Fri: 9–10 AM (Seniors) and 10 AM–2 PM",
+    );
+  });
+
+  test("are beside their times on every day they're used", () => {
+    const schedule = {
+      ...onDays([1, 2], seniors, everyone),
+      3: [seniors],
+    };
+    expect(formatSchedule(schedule)).toBe(
+      "Mon and Tue: 9–10 AM (Seniors) and 10 AM–2 PM (Everyone)\n" +
+        "Wed: 9–10 AM (Seniors)",
+    );
+    expect(getScheduleNotes(schedule)).toEqual([]);
+  });
+
+  test("don't include a note on all of a day's hours", () => {
+    const schedule = onDays(
+      MON_TO_FRI,
+      range("09:00:00", "12:00:00", "Bring ID"),
+      range("12:00:00", "14:00:00", "Bring ID"),
+    );
+    expect(formatSchedule(schedule)).toBe("Mon–Fri: 9 AM–2 PM");
+    expect(getScheduleNotes(schedule)).toEqual(["Bring ID"]);
+  });
+
+  test("show for hours on some weeks, and every few weeks", () => {
+    const rows = (extra: Partial<ScheduleData>) => ({
+      5: [seniors, everyone].map((row) => ({ ...row, ...extra })),
+    });
+    expect(formatSchedule(rows({ freq: "MONTHLY", byday: "2FR" }))).toBe(
+      "2nd Friday of the month: 9–10 AM (Seniors) and 10 AM–2 PM (Everyone)",
+    );
+    expect(
+      formatSchedule(rows({ freq: "WEEKLY", byday: "FR", interval: 2 })),
+    ).toBe("Every other week: Fri 9–10 AM (Seniors) and 10 AM–2 PM (Everyone)");
+  });
+
+  test("aren't lost when open 24/7", () => {
+    const schedule = onDays(
+      EVERY_DAY,
+      range("00:00:00", "23:59:00"),
+      range("09:00:00", "10:00:00", "Intake"),
+    );
+    expect(formatSchedule(schedule)).toBe(
+      "Daily: 24 hours and 9–10 AM (Intake)",
+    );
+  });
+
+  test("only join overnight hours with the same note", () => {
+    const nights = (morning: string) => ({
+      1: [
+        range("12:00:00", "13:00:00"),
+        range("21:00:00", "23:59:00", "Women"),
+      ],
+      2: [range("00:00:00", "06:00:00", morning)],
+    });
+    expect(formatSchedule(nights("Women"))).toBe(
+      "Mon: 12–1 PM and 9 PM–6 AM (next day) (Women)",
+    );
+    const schedule = nights("Men");
+    expect(formatSchedule(schedule)).toBe(
+      "Mon: 12–1 PM and 9 PM–midnight (Women)\nTue: midnight–6 AM",
+    );
+    expect(getScheduleNotes(schedule)).toEqual(["Tue: Men"]);
+    // Monday Nov 2, 2026.
+    expect(describeDayHours(getDaySchedule(schedule, [], "2026-11-02"))).toBe(
+      "12–1 PM, 9 PM–midnight (Women)",
+    );
+  });
+
+  test("are beside their times in the calendar", () => {
+    const schedule = onDays(MON_TO_FRI, seniors, everyone);
+    const monday = getDaySchedule(schedule, [], "2026-11-02");
+    expect(monday.hours).toEqual(["9–10 AM", "10 AM–2 PM"]);
+    expect(describeDayHours(monday)).toBe(
+      "9–10 AM (Seniors), 10 AM–2 PM (Everyone)",
+    );
+    expect(monday.notes).toEqual([]);
+  });
+
+  test("don't change when the service closes", () => {
+    const schedule = onDays(MON_TO_FRI, seniors, everyone);
+    const now = new Date("2026-11-02T09:30:00-05:00");
+    const label = "Open now · Closes at 2 PM";
+    expect(getOpenStatus(schedule, now)?.label).toBe(label);
+    const dated = onDays(
+      MON_TO_FRI,
+      ...[seniors, everyone].map((row) => ({
+        ...row,
+        valid_from: "2026-01-01",
+      })),
+    );
+    expect(getOpenStatus(dated, now)?.label).toBe(label);
   });
 });
 
