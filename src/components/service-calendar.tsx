@@ -217,11 +217,9 @@ export default function ServiceCalendar({
         <span className="font-medium">{selectedHeading}</span>{" "}
         {describeDay(selectedDay)}
       </p>
-      {selectedDay.notes.map((note) => (
-        <p key={note} className="text-sm font-medium mt-1">
-          {note}
-        </p>
-      ))}
+      {selectedDay.note ? (
+        <p className="text-sm font-medium mt-1">{selectedDay.note}</p>
+      ) : undefined}
     </div>
   );
 }

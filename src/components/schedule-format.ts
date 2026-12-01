@@ -638,29 +638,42 @@ export function formatSchedule(
   return [...phrases, ...notes].join("\n");
 }
 
-// Notes the street team wrote on time ranges (HSDS schedule.description),
-// e.g. "Please come no later than 5 PM. Consider lining up early." A note
-// that applies to only some open days is labelled with them: "Fri: …".
+// The one note for a day's rows (HSDS schedule.description), e.g. "Please come
+// no later than 5 PM. Consider lining up early." The editor saves it on each of
+// the day's rows. Rows saved when each time range had its own note can differ,
+// so those are joined in order of opening time: "Seniors; Everyone".
+function getDayNote(rows: ScheduleData[]): string | null {
+  const notes = [...rows]
+    .sort((a, b) => a.opens_at.localeCompare(b.opens_at))
+    .map((row) => row.description?.trim())
+    .filter(Boolean);
+  return Array.from(new Set(notes)).join("; ") || null;
+}
+
+// Each open day's note, once for all the days that share it. A note that
+// applies to only some open days is labelled with them: "Fri: …".
 export function getScheduleNotes(
   schedule: YourPeerLegacyScheduleData,
 ): string[] {
   const rows = allRows(schedule).filter(
     (row) => !row.closed && row.opens_at && row.closes_at,
   );
-  const openDays = new Set(rows.map((row) => toWeekday(row.weekday!)));
-  const daysByNote = new Map<string, Set<number>>();
+  const rowsByDay = new Map<number, ScheduleData[]>();
   rows.forEach((row) => {
-    const note = row.description?.trim();
-    if (!note) return;
-    const days = daysByNote.get(note) || new Set<number>();
-    days.add(toWeekday(row.weekday!));
-    daysByNote.set(note, days);
+    const day = toWeekday(row.weekday!);
+    rowsByDay.set(day, [...(rowsByDay.get(day) || []), row]);
+  });
+  const openDays = new Set(rowsByDay.keys());
+  const daysByNote = new Map<string, number[]>();
+  rowsByDay.forEach((dayRows, day) => {
+    const note = getDayNote(dayRows);
+    if (note) daysByNote.set(note, [...(daysByNote.get(note) || []), day]);
   });
 
   return Array.from(daysByNote.entries()).map(([note, days]) =>
-    days.size === openDays.size
+    days.length === openDays.size
       ? note
-      : `${formatDays(Array.from(days), openDays).label}: ${note}`,
+      : `${formatDays(days, openDays).label}: ${note}`,
   );
 }
 
@@ -819,7 +832,8 @@ export interface DaySchedule {
   intervals: Interval[];
   // Set when special hours replace the regular hours on this date.
   special: { label: string | null; closed: boolean } | null;
-  notes: string[];
+  // The day's note; null when special hours replace its regular hours.
+  note: string | null;
 }
 
 // The hours on one date (YYYY-MM-DD), for the calendar view.
@@ -868,7 +882,7 @@ export function getDaySchedule(
           closed: !open.length,
         }
       : null,
-    notes: special.length ? [] : unique(open.map((row) => row.description)),
+    note: special.length ? null : getDayNote(open),
   };
 }
 
