@@ -6,17 +6,27 @@
 
 "use client";
 
-import { useFilters, useViewStore } from "@/lib/store";
+import { useFilters, useMapStore, useViewStore } from "@/lib/store";
 import { APIProvider, Map, Marker, useMap } from "@vis.gl/react-google-maps";
 import { useCookies } from "next-client-cookies";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useContext, useEffect, useState } from "react";
+import {
+  ReadonlyURLSearchParams,
+  usePathname,
+  useRouter,
+} from "next/navigation";
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   LOCATION_ROUTE,
   NEARBY_SORT_BY_VALUE,
   Position,
   SEARCH_PARAM,
-  SimplifiedLocationData,
   SORT_BY_QUERY_PARAM,
 } from "./common";
 import {
@@ -25,9 +35,12 @@ import {
 } from "./geo-context";
 import LocationStubMarker from "./location-stub-marker";
 import { defaultZoom, mapStyles, myLocationIcon } from "./map-common";
+import { MapLoadingAnimation } from "./map-loading-animation";
+import { MapPin } from "./map-pins";
 import { MobileTray } from "./mobile-tray";
 import { getUrlWithNewFilterParameter } from "./navigation";
 import { shouldAutoRedirectToNearby } from "./nearby-redirect";
+import { useMapPins } from "./use-map-pins";
 
 function isMobile(): boolean {
   return window.innerWidth < 768;
@@ -69,26 +82,31 @@ function toRad(value: number): number {
   return (value * Math.PI) / 180;
 }
 
-interface SimplifiedLocationDataWithDistance extends SimplifiedLocationData {
+interface MapPinWithDistance extends MapPin {
   distanceMiles: number;
 }
 
 // this exists because useMap hook must be inside of APIWrapper in order to work
 function MapWrapper({
   locationStubs,
+  pinsSearch,
+  locationDetailSlug,
   locationDetailStub,
   locationSlugClickedOnMobile,
   locationStubClickedOnMobile,
   setLocationSlugClickedOnMobile,
 }: {
-  locationStubs?: SimplifiedLocationData[];
-  locationDetailStub?: SimplifiedLocationData;
+  locationStubs?: MapPin[];
+  /** The search that locationStubs belongs to. */
+  pinsSearch: string | null;
+  /** Known as soon as a location is clicked, which can be before locationDetailStub is. */
+  locationDetailSlug?: string;
+  locationDetailStub?: MapPin;
   locationSlugClickedOnMobile?: string;
-  locationStubClickedOnMobile?: SimplifiedLocationData;
+  locationStubClickedOnMobile?: MapPin;
   setLocationSlugClickedOnMobile: (slug: string | undefined) => void;
 }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const cookies = useCookies();
   const cookieZoom = cookies.get("zoom");
   const cookieMapCenter = cookies.get("mapCenter");
@@ -101,11 +119,8 @@ function MapWrapper({
     locationStubClickedOnMobile || locationDetailStub;
   const normalizedLocationStubs =
     normalizedLocationDetailStub &&
-    locationStubs &&
-    !locationStubs
-      .map((stub) => stub.id)
-      .includes(normalizedLocationDetailStub.id)
-      ? [normalizedLocationDetailStub].concat(locationStubs)
+    !locationStubs?.some(({ id }) => id === normalizedLocationDetailStub.id)
+      ? [normalizedLocationDetailStub].concat(locationStubs ?? [])
       : locationStubs;
 
   const router = useRouter();
@@ -126,13 +141,14 @@ function MapWrapper({
   );
   const [lastImportantCenter, setLastImportantCenter] = useState<Position>();
   const [lastImportantZoom, setLastImportantZoom] = useState<number>();
-  const [activeLocationSlug, setActiveLocationSlug] = useState<
-    string | undefined
-  >(locationSlugClickedOnMobile || normalizedLocationDetailStub?.slug);
+  const activeLocationSlug = locationSlugClickedOnMobile || locationDetailSlug;
   const googleMap = useMap();
   const closFilters = useFilters((state) => state.close);
   const setDetailPanelLoading = useFilters(
     (state) => state.setDetailPanelLoading,
+  );
+  const setOpeningLocationSlug = useMapStore(
+    (state) => state.setOpeningLocationSlug,
   );
 
   function getUserPositionOrCentralPark(): Position {
@@ -167,19 +183,13 @@ function MapWrapper({
     }
   }
 
-  function handleClickOnLocationStubMarker(
-    locationStub: SimplifiedLocationData,
-  ) {
-    const pageWidth = document.documentElement.scrollWidth;
+  function handleClickOnLocationStubMarker(locationStub: MapPin) {
     closFilters();
 
-    setActiveLocationSlug(locationStub.slug);
-
     if (!isMobile()) {
-      router.push(`/${LOCATION_ROUTE}/${locationStub.slug}`);
       const destinationUrl = `/${LOCATION_ROUTE}/${locationStub.slug}`;
-      console.log("clicked");
       setDetailPanelLoading(true);
+      setOpeningLocationSlug(locationStub.slug);
       window.history.pushState(null, "", destinationUrl);
       router.push(destinationUrl);
     } else if (setLocationSlugClickedOnMobile) {
@@ -194,6 +204,17 @@ function MapWrapper({
     }
   }
 
+  // The markers get a handler that never changes, so that they only re-render when their own pin
+  // does. There can be thousands of them.
+  const latestClickHandler = useRef(handleClickOnLocationStubMarker);
+  useEffect(() => {
+    latestClickHandler.current = handleClickOnLocationStubMarker;
+  });
+  const onMarkerClick = useCallback(
+    (locationStub: MapPin) => latestClickHandler.current(locationStub),
+    [],
+  );
+
   const { showMapViewOnMobile } = useViewStore();
 
   useEffect(() => {
@@ -206,79 +227,99 @@ function MapWrapper({
 
   // FIXME: we might not actually need this?
   useEffect(() => {
-    if (showMapViewOnMobile && googleMap) {
+    if (showMapViewOnMobile && googleMap && !locationDetailSlug) {
       googleMap.setCenter(mapCenter);
       googleMap.setZoom(zoom);
     }
+    // Opening or closing a location must not reset the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showMapViewOnMobile, googleMap]);
 
-  // TODO: when the page first loads, get the user's current position
+  // Get the user's position on every page, not only when the map first loads. This also sends the
+  // "geolocation" analytics event, which custom-analytics counts by the page's path.
   useEffect(() => {
     refreshUserPosition(() => {
       // if the SORT_BY_QUERY_PARAM is not set,
-      // then by default route to nearby
-      const sortBy = searchParams?.get(SORT_BY_QUERY_PARAM);
-      const searchText = searchParams?.get(SEARCH_PARAM);
+      // then by default route to nearby.
+      // Read the URL now: the user may have moved on while waiting for their position.
       const currentPathname = window.location.pathname;
+      const currentSearchParams = new URLSearchParams(window.location.search);
       if (
         shouldAutoRedirectToNearby({
           pathname: currentPathname,
-          sortBy,
-          searchText,
-          isLocationDetail: !!locationDetailStub,
+          sortBy: currentSearchParams.get(SORT_BY_QUERY_PARAM),
+          searchText: currentSearchParams.get(SEARCH_PARAM),
+          isLocationDetail: false, // never a list page's path
         })
       ) {
         router.push(
           getUrlWithNewFilterParameter(
             currentPathname,
-            searchParams,
+            new ReadonlyURLSearchParams(currentSearchParams),
             SORT_BY_QUERY_PARAM,
             NEARBY_SORT_BY_VALUE,
           ),
         );
       }
     });
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
+  // Move to a location once when it's opened. Its position can arrive after its slug does, if it
+  // isn't one of the search's pins. Keep the zoom, and leave the view alone when it's closed.
+  const lastCenteredSlug = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (locationSlugClickedOnMobile) {
-      setActiveLocationSlug(locationSlugClickedOnMobile);
+    if (!locationDetailSlug) {
+      lastCenteredSlug.current = undefined;
       return;
     }
-
-    if (normalizedLocationDetailStub?.slug) {
-      setActiveLocationSlug(normalizedLocationDetailStub.slug);
+    if (
+      !googleMap ||
+      !locationDetailStub ||
+      lastCenteredSlug.current === locationDetailSlug
+    ) {
       return;
     }
-
-    setActiveLocationSlug(undefined);
-  }, [locationSlugClickedOnMobile, normalizedLocationDetailStub?.slug]);
+    lastCenteredSlug.current = locationDetailSlug;
+    googleMap.panTo({
+      lat: locationDetailStub.position.coordinates[1],
+      lng: locationDetailStub.position.coordinates[0],
+    });
+  }, [googleMap, locationDetailSlug, locationDetailStub]);
 
   // when we get new locationStubs AND the user's location is set,
   // then pan/zoom the map to contain 25 locations
   // FIXME: do we want to set a maximum distance?
+  // Only do it once for each search, so that coming back from a location keeps the view.
+  const lastFit = useRef<string | undefined>(undefined);
   useEffect(() => {
     const normalizedUserPosition = getUserPositionOrCentralPark();
 
-    if (normalizedLocationDetailStub) return; // if locationDetailStub is set, then he should be the center
+    if (locationDetailSlug || normalizedLocationDetailStub) return; // an open location should be the center
+
+    const fit = JSON.stringify([
+      pinsSearch,
+      !!userPosition,
+      showMapViewOnMobile,
+    ]);
+    if (lastFit.current === fit) return;
 
     if (locationStubs && locationStubs.length) {
-      const simplifiedLocationDataWithDistance: SimplifiedLocationDataWithDistance[] =
-        locationStubs
-          .map((locationStub) => ({
-            ...locationStub,
-            distanceMiles: calculateDistanceInMiles(
-              normalizedUserPosition.lat,
-              normalizedUserPosition.lng,
-              locationStub.position.coordinates[1],
-              locationStub.position.coordinates[0],
-            ),
-          }))
-          .sort((a, b) => a.distanceMiles - b.distanceMiles);
-      const closestLocations = simplifiedLocationDataWithDistance.slice(
+      const pinsWithDistance: MapPinWithDistance[] = locationStubs
+        .map((locationStub) => ({
+          ...locationStub,
+          distanceMiles: calculateDistanceInMiles(
+            normalizedUserPosition.lat,
+            normalizedUserPosition.lng,
+            locationStub.position.coordinates[1],
+            locationStub.position.coordinates[0],
+          ),
+        }))
+        .sort((a, b) => a.distanceMiles - b.distanceMiles);
+      const closestLocations = pinsWithDistance.slice(
         0,
         Math.min(
-          simplifiedLocationDataWithDistance.length,
+          pinsWithDistance.length,
           MAX_NUM_LOCATIONS_TO_INCLUDE_IN_BOUNDS,
         ),
       );
@@ -296,6 +337,7 @@ function MapWrapper({
           lng: normalizedUserPosition.lng,
         });
         googleMap.fitBounds(bounds, 2);
+        lastFit.current = fit;
       }
     }
   }, [
@@ -304,6 +346,8 @@ function MapWrapper({
     googleMap,
     showMapViewOnMobile,
     normalizedLocationDetailStub,
+    locationDetailSlug,
+    pinsSearch,
   ]);
 
   return (
@@ -324,10 +368,8 @@ function MapWrapper({
                 <LocationStubMarker
                   locationStub={locationStub}
                   key={locationStub.id}
-                  activeLocationSlug={activeLocationSlug}
-                  handleClickOnLocationStubMarker={
-                    handleClickOnLocationStubMarker
-                  }
+                  isActive={activeLocationSlug === locationStub.slug}
+                  onClick={onMarkerClick}
                 />
               ))
             : undefined}
@@ -366,13 +408,21 @@ function MapWrapper({
   );
 }
 
-export default function LocationsMap({
-  locationStubs,
-  locationDetailStub,
-}: {
-  locationStubs?: SimplifiedLocationData[];
-  locationDetailStub?: SimplifiedLocationData;
-}) {
+function LocationsMapContent() {
+  const {
+    pins: locationStubs,
+    pinsSearch,
+    isLoading,
+    locationSlug: locationDetailSlug,
+  } = useMapPins();
+  const openedLocationPin = useMapStore((state) => state.locationDetailPin);
+  const locationDetailStub = locationDetailSlug
+    ? (locationStubs?.find(({ slug }) => slug === locationDetailSlug) ??
+      (openedLocationPin?.slug === locationDetailSlug
+        ? openedLocationPin
+        : undefined))
+    : undefined;
+
   const cookies = useCookies();
   const cookieLocationSlugClickedOnMobile = cookies.get(
     "locationSlugClickedOnMobile",
@@ -381,7 +431,7 @@ export default function LocationsMap({
   const [locationSlugClickedOnMobile, setLocationSlugClickedOnMobile] =
     useState<string | undefined>(cookieLocationSlugClickedOnMobile);
   const [locationStubClickedOnMobile, setLocationStubClickedOnMobile] =
-    useState<SimplifiedLocationData>();
+    useState<MapPin>();
 
   useEffect(() => {
     if (locationSlugClickedOnMobile) {
@@ -397,8 +447,9 @@ export default function LocationsMap({
   }, [locationSlugClickedOnMobile]);
 
   useEffect(() => {
+    if (!locationStubs) return; // still loading
     const newLocationStub = locationStubs
-      ?.filter(
+      .filter(
         (locationStub) => locationStub.slug === locationSlugClickedOnMobile,
       )
       .pop();
@@ -432,16 +483,17 @@ export default function LocationsMap({
   return (
     <>
       <div id="map" className="w-full h-full">
-        <APIProvider apiKey={GOOGLE_MAPS_API_KEY} libraries={["marker"]}>
-          <MapWrapper
-            locationStubs={locationStubs}
-            locationDetailStub={locationDetailStub}
-            locationStubClickedOnMobile={locationStubClickedOnMobile}
-            setLocationSlugClickedOnMobile={setLocationSlugClickedOnMobile}
-            locationSlugClickedOnMobile={locationSlugClickedOnMobile}
-          />
-        </APIProvider>
+        <MapWrapper
+          locationStubs={locationStubs}
+          pinsSearch={pinsSearch}
+          locationDetailSlug={locationDetailSlug}
+          locationDetailStub={locationDetailStub}
+          locationStubClickedOnMobile={locationStubClickedOnMobile}
+          setLocationSlugClickedOnMobile={setLocationSlugClickedOnMobile}
+          locationSlugClickedOnMobile={locationSlugClickedOnMobile}
+        />
       </div>
+      {isLoading ? <MapLoadingAnimation /> : undefined}
       {locationStubClickedOnMobile ? (
         <MobileTray
           locationSlugClickedOnMobile={locationStubClickedOnMobile?.slug}
@@ -451,3 +503,20 @@ export default function LocationsMap({
     </>
   );
 }
+
+/**
+ * The map for the list and details pages. It's in their shared layout, so moving between them
+ * changes the active pin without loading the map or its pins again.
+ *
+ * Every marker is updated whenever APIProvider renders. memo, and keeping the map's state below it,
+ * stop that from happening each time a location is opened.
+ */
+const LocationsMap = memo(function LocationsMap() {
+  return (
+    <APIProvider apiKey={GOOGLE_MAPS_API_KEY} libraries={["marker"]}>
+      <LocationsMapContent />
+    </APIProvider>
+  );
+});
+
+export default LocationsMap;
