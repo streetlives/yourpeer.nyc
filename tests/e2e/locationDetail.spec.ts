@@ -40,3 +40,43 @@ test("should close the location detail panel when clicking the back button", asy
   await expect(page).toHaveURL("/locations");
   await expect(page.locator("#locations")).toBeVisible();
 });
+
+test("should show the location details while the map is still loading", async ({
+  page,
+  baseURL,
+}) => {
+  await page.goto("/locations");
+  await page.locator("#locations").waitFor();
+  await page.locator("#map").waitFor();
+
+  const detailLink = page
+    .locator("#locations > li")
+    .first()
+    .getByRole("link", { name: "More Details" });
+
+  // Compile the details page first, so the dev server's compile time isn't measured below.
+  await page.request.get((await detailLink.getAttribute("href"))!);
+
+  // The details page reloads the pins of the last search. The mock API delays the map request
+  // for this one by 8 seconds, longer than the assertions below wait.
+  await page.context().addCookies([
+    {
+      name: "last-set-params",
+      value: encodeURIComponent(
+        JSON.stringify({
+          params: { route: "locations" },
+          searchParams: { search: "slow-map" },
+        }),
+      ),
+      url: baseURL,
+    },
+  ]);
+
+  await detailLink.click();
+
+  await expect(page.locator("#locationDetailsContainer")).toBeVisible();
+  await expect(page.locator("#map_container .dot-pulse")).toBeVisible();
+
+  await expect(page.locator("#map")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#map_container .dot-pulse")).toHaveCount(0);
+});

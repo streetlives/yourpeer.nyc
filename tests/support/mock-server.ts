@@ -39,6 +39,10 @@ const SLUG_REDIRECTS: Record<string, string> = {
   "old-community-support-nyc-midtown": "community-support-nyc-midtown",
 };
 
+/** Map requests for this search are delayed, to test what happens while the map loads. */
+const SLOW_MAP_SEARCH = "slow-map";
+const SLOW_MAP_DELAY_MS = 8000;
+
 const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   const url = req.url ?? "";
 
@@ -84,13 +88,23 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   // GET /locations?...
   if (url.startsWith("/locations")) {
     const locations = JSON.parse(fixture("locations.json"));
-    res.writeHead(200, {
-      "Content-Type": "application/json",
-      "Access-Control-Allow-Origin": "*",
-      "Pagination-Count": "1",
-      "Total-Count": String(locations.length),
-    });
-    res.end(JSON.stringify(locations));
+    const query = new URL(url, "http://localhost").searchParams;
+    // Lets a test make only the map's request slow.
+    const isSlowMapRequest =
+      query.get("locationFieldsOnly") === "true" &&
+      query.get("searchString") === SLOW_MAP_SEARCH;
+    setTimeout(
+      () => {
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "Pagination-Count": "1",
+          "Total-Count": String(locations.length),
+        });
+        res.end(JSON.stringify(locations));
+      },
+      isSlowMapRequest ? SLOW_MAP_DELAY_MS : 0,
+    );
     return;
   }
 
