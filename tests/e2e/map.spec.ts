@@ -288,6 +288,9 @@ test.describe("with the user's position", () => {
   test("should record a geolocation event on every page and still default to nearby", async ({
     page,
   }) => {
+    // Once yourpeer's Google Translate script has loaded, Google Chrome on x86 Linux (as in CI)
+    // stops answering geolocation requests after the first. main does the same.
+    await page.route(/translate\.google(apis)?\.com/, (route) => route.abort());
     // custom-analytics counts these events by path, so each location needs its own.
     const eventPaths: string[] = [];
     await page.route("**/geocode/analytics/all?*", async (route) => {
