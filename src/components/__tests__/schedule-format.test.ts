@@ -2,7 +2,7 @@ import { describe, test, expect } from "vitest";
 import {
   formatSchedule,
   getOpenStatus,
-  getScheduleNotes,
+  getScheduleNote,
   getDaySchedule,
   getRelevantHours,
 } from "../schedule-format";
@@ -778,98 +778,56 @@ describe("week lists and special hours", () => {
   });
 });
 
-describe("getScheduleNotes", () => {
-  const withNote = (description: string | null): ScheduleData => ({
-    ...hours("09:00:00", "17:00:00"),
-    description,
-  });
+describe("getScheduleNote", () => {
+  const range = (
+    opensAt: string,
+    closesAt: string,
+    description: string | null,
+  ): ScheduleData => ({ ...hours(opensAt, closesAt), description });
+  const withNote = (description: string | null) =>
+    range("09:00:00", "17:00:00", description);
+  const day = (...notes: (string | null)[]) => [
+    range("09:00:00", "12:00:00", notes[0]),
+    range("13:00:00", "17:00:00", notes[1]),
+  ];
   const arriveBy = "Please come no later than 5 PM. Consider lining up early.";
   const supplies = "Distribution runs until food lasts.";
 
-  test("a note on every open day stands alone", () => {
+  test("the same note on every open row shows once, without days", () => {
     const schedule = Object.fromEntries(
-      MON_TO_FRI.map((day) => [day, [withNote(supplies)]]),
+      MON_TO_FRI.map((weekday) => [weekday, day(supplies, supplies)]),
     );
-    expect(getScheduleNotes(schedule)).toEqual([supplies]);
+    expect(getScheduleNote(schedule)).toBe(supplies);
+    expect(formatSchedule(schedule)).toBe("Mon–Fri: 9 AM–12 PM and 1–5 PM");
   });
 
-  test("a note on some days names them", () => {
+  test("a note saved on only some days names them", () => {
     expect(
-      getScheduleNotes({
+      getScheduleNote({
         1: [withNote(null)],
         3: [withNote(null)],
         5: [withNote(arriveBy)],
       }),
-    ).toEqual([`Fri: ${arriveBy}`]);
+    ).toBe(`Fri: ${arriveBy}`);
+  });
+
+  test("different notes saved before join into one, by day and opening time", () => {
+    expect(
+      getScheduleNote({
+        5: [withNote(arriveBy)],
+        1: day("Bring ID", "Bring ID"),
+        2: day("breakfast", "lunch").reverse(),
+        3: day("breakfast", "lunch"),
+      }),
+    ).toBe(`Mon: Bring ID; Tue and Wed: breakfast; lunch; Fri: ${arriveBy}`);
+    expect(
+      getScheduleNote({ 1: day("Bring ID", null), 2: day("Bring ID", "Hi") }),
+    ).toBe("Bring ID; Tue: Hi");
   });
 
   test("no notes", () => {
-    expect(getScheduleNotes({ 1: [withNote(null)] })).toEqual([]);
-  });
-
-  describe("on days with several time ranges", () => {
-    const range = (
-      opensAt: string,
-      closesAt: string,
-      description: string | null,
-    ): ScheduleData => ({ ...hours(opensAt, closesAt), description });
-    const day = (...notes: (string | null)[]) => [
-      range("09:00:00", "17:00:00", notes[0]),
-      range("18:00:00", "20:00:00", notes[1]),
-      range("21:00:00", "23:00:00", notes[2]),
-    ];
-    const allDay = (note: string | null) => day(note, note, note);
-    // Monday Nov 2, 2026.
-    const monday = "2026-11-02";
-
-    test("the day's note shows once, not beside its times", () => {
-      const schedule = { 1: allDay("Bring ID"), 2: allDay("Bring ID") };
-      expect(formatSchedule(schedule)).toBe(
-        "Mon and Tue: 9 AM–5 PM, 6–8 PM, and 9–11 PM",
-      );
-      expect(getScheduleNotes(schedule)).toEqual(["Bring ID"]);
-      expect(getDaySchedule(schedule, [], monday).note).toBe("Bring ID");
-    });
-
-    test("each day has its own note", () => {
-      const schedule = {
-        1: allDay("Bring ID"),
-        2: allDay("Line up early"),
-        3: allDay(null),
-      };
-      expect(getScheduleNotes(schedule)).toEqual([
-        "Mon: Bring ID",
-        "Tue: Line up early",
-      ]);
-      expect(getDaySchedule(schedule, [], "2026-11-04").note).toBeNull();
-    });
-
-    test("notes saved on separate time ranges join into one, by opening time", () => {
-      const schedule = {
-        1: day("breakfast", "lunch", "dinner"),
-        2: day("breakfast", "lunch", "dinner").reverse(),
-        3: day("Bring ID", null, "Bring ID"),
-      };
-      expect(getScheduleNotes(schedule)).toEqual([
-        "Mon and Tue: breakfast; lunch; dinner",
-        "Wed: Bring ID",
-      ]);
-      expect(getDaySchedule(schedule, [], monday).note).toBe(
-        "breakfast; lunch; dinner",
-      );
-    });
-
-    test("special hours don't show the day's note", () => {
-      const closed: ScheduleData = {
-        ...hours("09:00:00", "17:00:00"),
-        closed: true,
-        valid_from: monday,
-        valid_to: monday,
-      };
-      expect(
-        getDaySchedule({ 1: allDay("Bring ID") }, [closed], monday).note,
-      ).toBeNull();
-    });
+    expect(getScheduleNote({ 1: [withNote(null)] })).toBeNull();
+    expect(getScheduleNote({ 1: [withNote("  ")] })).toBeNull();
   });
 });
 
@@ -894,13 +852,12 @@ describe("getDaySchedule", () => {
     description: "Thanksgiving",
   };
 
-  test("a regular day, with its note", () => {
+  test("a regular day", () => {
     expect(getDaySchedule(weekdays, [], "2026-11-02")).toEqual({
       date: "2026-11-02",
       hours: ["9 AM–5 PM"],
       intervals: [{ open: 540, close: 1020 }],
       special: null,
-      note: "Line up early.",
     });
   });
 
@@ -931,7 +888,6 @@ describe("getDaySchedule", () => {
       hours: [],
       intervals: [],
       special: { label: null, closed: true },
-      note: null,
     });
     // Saturday 1 AM (EST): the closure wins over Friday night's hours.
     expect(
@@ -970,7 +926,6 @@ describe("getDaySchedule", () => {
       hours: [],
       intervals: [],
       special: { label: "Thanksgiving", closed: true },
-      note: null,
     });
   });
 
