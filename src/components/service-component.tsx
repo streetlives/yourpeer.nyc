@@ -25,7 +25,7 @@ import { useParams } from "next/navigation";
 import {
   formatSchedule,
   getOpenStatus,
-  getScheduleNotes,
+  getScheduleNote,
 } from "./schedule-format";
 import ServiceCalendar from "./service-calendar";
 
@@ -81,7 +81,7 @@ export default function Service({
   // or that there are some docs required
   // or that there is a schedule we can describe
   const scheduleText = formatSchedule(service.schedule, service.specialHours);
-  const scheduleNotes = getScheduleNotes(service.schedule);
+  const scheduleNote = getScheduleNote(service.schedule);
   const hasSomethingToShow = service.closed
     ? !!service.info.length
     : !!(
@@ -253,11 +253,9 @@ export default function Service({
                             <p className="whitespace-pre-line">
                               {renderSchedule(scheduleText)}
                             </p>
-                            {scheduleNotes.map((note) => (
-                              <p key={note} className="font-medium mt-1">
-                                {note}
-                              </p>
-                            ))}
+                            {scheduleNote ? (
+                              <p className="font-medium mt-1">{scheduleNote}</p>
+                            ) : undefined}
                             {now ? (
                               <button
                                 type="button"
