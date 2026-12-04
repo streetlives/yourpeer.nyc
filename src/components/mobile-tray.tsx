@@ -13,7 +13,8 @@ import {
 import { type MouseEvent, useEffect, useState } from "react";
 import { ServicesList } from "./locations-container";
 import { useRouter } from "next/navigation";
-import { useFilters, useViewStore } from "@/lib/store";
+import { useFilters, useMapStore, useViewStore } from "@/lib/store";
+import { getLocationSlugFromPath } from "./map-pins";
 
 export function MobileTray({
   locationSlugClickedOnMobile,
@@ -30,6 +31,9 @@ export function MobileTray({
   const setDetailPanelLoading = useFilters(
     (state) => state.setDetailPanelLoading,
   );
+  const setOpeningLocationSlug = useMapStore(
+    (state) => state.setOpeningLocationSlug,
+  );
   const setShowMapViewOnMobile = useViewStore(
     (state) => state.setShowMapViewOnMobile,
   );
@@ -40,6 +44,7 @@ export function MobileTray({
   ) {
     e.preventDefault();
     setDetailPanelLoading(true);
+    setOpeningLocationSlug(getLocationSlugFromPath(slug) ?? null);
     window.history.pushState(null, "", slug);
     router.push(slug);
   }

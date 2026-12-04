@@ -1,3 +1,4 @@
+import type { MapPin } from "@/components/map-pins";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -42,3 +43,24 @@ export const useViewStore = create<ViewStore>()(
     },
   ),
 );
+
+interface MapStore {
+  /** The last list page's search, see getMapSearch. */
+  lastMapSearch: string | null;
+  setLastMapSearch: (value: string) => void;
+  /** The location just clicked. Next.js only changes the path once its page has loaded. */
+  openingLocationSlug: string | null;
+  setOpeningLocationSlug: (value: string | null) => void;
+  /** The open location, for the map to show even when it isn't one of the search's pins. */
+  locationDetailPin: MapPin | null;
+  setLocationDetailPin: (value: MapPin) => void;
+}
+
+export const useMapStore = create<MapStore>((set) => ({
+  lastMapSearch: null,
+  setLastMapSearch: (value) => set({ lastMapSearch: value }),
+  openingLocationSlug: null,
+  setOpeningLocationSlug: (value) => set({ openingLocationSlug: value }),
+  locationDetailPin: null,
+  setLocationDetailPin: (value) => set({ locationDetailPin: value }),
+}));

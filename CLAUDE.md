@@ -55,11 +55,19 @@ The main URL structure is `/{category}` (e.g., `/shelters-housing`, `/food`, `/h
 
 ```
 src/app/[route]/
-  @mapContainer/    # Google Maps panel
   @sidePanel/       # Results list panel
   @staticPage/      # Static content (about, etc.)
-  layout.tsx        # Assembles the three panels
+  layout.tsx        # Assembles the panels and renders the map
 ```
+
+The map (`src/components/map.tsx`) is in the layout rather than a parallel route, so opening a location
+only changes the active pin. Its pins come from `/api/map-pins/{list page path}?{filters}`, a server route
+because the locations API needs credentials. React Query caches them by `getMapSearch()`
+(`src/components/map-pins.ts`). A location's page reuses the last list's pins. The layout still remounts
+when `[route]` changes (e.g. `/food` → `/locations/{slug}`), which recreates the map but reuses its pins.
+
+Since the map stays mounted, `map.tsx` gets the user's position when the pathname changes. That also
+sends the `geolocation` analytics event that custom-analytics counts by path, so every page must send it.
 
 Location details are rendered as intercepted routes (modal-style overlay) at `/{category}/{locationSlug}`.
 
@@ -78,7 +86,7 @@ Valid categories are defined in `src/components/streetlives-api-service.ts` as `
 - `src/lib/store.ts` — Zustand stores (`useFilters`, `useViewStore`)
 - `src/components/use-location-data.ts` — Main React Query hook for location list
 - `src/app/[route]/layout.tsx` — Parallel route assembly
-- `src/components/map/` — Google Maps integration via `@vis.gl/react-google-maps`
+- `src/components/map.tsx` — Google Maps integration via `@vis.gl/react-google-maps`
 
 ### Testing
 

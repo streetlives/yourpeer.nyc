@@ -29,7 +29,8 @@ import { TranslatableText } from "./translatable-text";
 import React, { useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import LocationDetailLoadingPanel from "./location-detail/location-detail-loading-panel";
-import { useFilters } from "@/lib/store";
+import { useFilters, useMapStore } from "@/lib/store";
+import { getLocationSlugFromPath } from "./map-pins";
 
 function NoLocationsFound({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -125,6 +126,9 @@ export default function LocationsContainer({
   const setDetailPanelLoading = useFilters(
     (state) => state.setDetailPanelLoading,
   );
+  const setOpeningLocationSlug = useMapStore(
+    (state) => state.setOpeningLocationSlug,
+  );
   const router = useRouter();
 
   function handleLocationDetailNavigation(
@@ -133,6 +137,7 @@ export default function LocationsContainer({
   ) {
     e.preventDefault();
     setDetailPanelLoading(true);
+    setOpeningLocationSlug(getLocationSlugFromPath(slug) ?? null);
     setIsDetailPageOpening(true);
     window.history.pushState(null, "", slug);
     router.push(slug);
