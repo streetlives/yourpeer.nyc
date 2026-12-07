@@ -6,6 +6,7 @@
 
 import { fetchInternalApi } from "./internal-api-fetcher";
 import _ from "underscore";
+import { isOneOff, isRecurringClosure } from "./schedule-rules";
 import {
   AMENITIES_PARAM,
   AmenitiesSubCategory,
@@ -307,12 +308,12 @@ export async function getFullLocationData({
   });
 }
 
-// Special hours: dated rows that close the service or give it other hours on
-// those dates only (a closed row with dates, or any dated row with no weekday
-// or BYDAY).
+// Special hours: rows that replace the regular hours on some dates. One-offs
+// close the service or give it other hours on their dates ("closed December
+// 25, 2026"); recurring closures close it whenever they recur ("closed every
+// December 25"). See schedule-rules.ts.
 const isSpecialHours = (row: ScheduleData) =>
-  !!(row.valid_from || row.valid_to) &&
-  (row.closed || (row.weekday == null && !row.byday));
+  isOneOff(row) || isRecurringClosure(row);
 
 const BYDAY_WEEKDAYS: Record<string, number> = {
   MO: 1,
@@ -430,9 +431,14 @@ function filter_services_by_name(
               ),
             ]),
           ),
-          specialHours: withWeekdays(service.HolidaySchedules).filter(
-            isSpecialHours,
-          ),
+          // Recurring closures keep their BYDAY whole: "1MO,3WE" is one
+          // closure, described once.
+          specialHours: [
+            ...withWeekdays(service.HolidaySchedules).filter(isOneOff),
+            ...service.HolidaySchedules.filter(
+              (row) => isSupportedRecurrence(row) && isRecurringClosure(row),
+            ),
+          ],
           docs: is_location_detail
             ? service.RequiredDocuments.filter(
                 (doc) => doc.document && doc.document != "None",
