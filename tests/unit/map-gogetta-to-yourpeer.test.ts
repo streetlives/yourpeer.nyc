@@ -255,3 +255,54 @@ describe("withWeekdays", () => {
     ).toEqual(["2FR/2"]);
   });
 });
+
+describe("map_gogetta_to_yourpeer — closures", () => {
+  const schedule = (extra: Partial<ScheduleData>): ScheduleData =>
+    ({
+      id: "closure",
+      closed: true,
+      opens_at: null,
+      closes_at: null,
+      weekday: null,
+      service_id: "svc-001",
+      ...extra,
+    }) as unknown as ScheduleData;
+  const withSchedules = (extra: ScheduleData[]) =>
+    map_gogetta_to_yourpeer(
+      {
+        ...BASE,
+        Services: BASE.Services.map((service) => ({
+          ...service,
+          HolidaySchedules: [...service.HolidaySchedules, ...extra],
+        })),
+      } as LocationDetailData,
+      true,
+    ).food_services.services[0];
+
+  it("passes closures that repeat as special hours, keeping their BYDAY whole", () => {
+    const christmas = schedule({
+      freq: "YEARLY",
+      bymonth: "12",
+      bymonthday: "25",
+    });
+    const mondaysAndWednesdays = schedule({
+      freq: "MONTHLY",
+      byday: "1MO,3WE",
+    });
+    const service = withSchedules([christmas, mondaysAndWednesdays]);
+    expect(service.specialHours).toEqual([christmas, mondaysAndWednesdays]);
+    expect(service.closed).toBe(false);
+  });
+
+  it("keeps a repeating closure with dates a closure, not a run of closed dates", () => {
+    const closure = schedule({
+      freq: "YEARLY",
+      bymonth: "12",
+      bymonthday: "25",
+      valid_from: "2026-12-25",
+      valid_to: "2027-01-01",
+    });
+    const service = withSchedules([closure]);
+    expect(service.specialHours).toEqual([closure]);
+  });
+});

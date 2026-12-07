@@ -5,6 +5,13 @@
 // https://opensource.org/licenses/MIT.
 
 import { ScheduleData, YourPeerLegacyScheduleData } from "./common";
+import {
+  isOneOff,
+  isRecurringClosure,
+  overridesOn,
+  recursOn,
+  rowsOn,
+} from "./schedule-rules";
 
 // Turns weekly service hours into short, scannable text, e.g.
 // "Mon–Sat: 9 AM–5 PM. Closed Wednesdays.", and computes a Google-style
@@ -13,7 +20,9 @@ import { ScheduleData, YourPeerLegacyScheduleData } from "./common";
 // Rows can also carry HSDS 3.0 recurrence (yourpeer.nyc#758): an ordinal
 // BYDAY such as "2FR" (2nd Friday of the month), a valid_from/valid_to date
 // range, and special hours: dated rows that close the service or give it
-// other hours on those dates ("Closed December 25 (Christmas Day)").
+// other hours on those dates ("Closed December 25 (Christmas Day)"), and
+// closures that repeat ("Closed every December 25"). Which hours apply on a
+// date comes from schedule-rules.ts, which the API's open-now search shares.
 
 const MINUTES_PER_DAY = 24 * 60;
 const MINUTES_PER_WEEK = 7 * MINUTES_PER_DAY;
@@ -144,7 +153,8 @@ export function normalizeSchedule(
           hour.opens_at &&
           hour.closes_at &&
           getOrdinals(hour, day).length === 0 &&
-          !repeatsEveryFew(hour),
+          !repeatsEveryFew(hour) &&
+          !hour.bymonth,
       )
       .map((hour) => toInterval(hour.opens_at, hour.closes_at));
     byDay[day] = [...(byDay[day] || []), ...intervals];
@@ -467,17 +477,21 @@ function formatMonthly(rows: ScheduleData[]): string[] {
     );
 }
 
-// "Every other", "every 3rd": interval 2 and up.
-function everyNth(interval: number): string {
-  if (interval === 2) return "every other";
-  const tens = interval % 100;
+// "1st", "2nd", "3rd", "11th", "22nd".
+function nth(n: number): string {
+  const tens = n % 100;
   const suffix =
     tens >= 11 && tens <= 13
       ? "th"
-      : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[
-          interval % 10
-        ] || "th";
-  return `every ${interval}${suffix}`;
+      : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ||
+        "th";
+  return `${n}${suffix}`;
+}
+
+// "Every other", "every 3rd": interval 2 and up.
+function everyNth(interval: number): string {
+  if (interval === 2) return "every other";
+  return `every ${nth(interval)}`;
 }
 
 // Rows that repeat every few weeks or months: "Every other week: Fri 9 AM–5
@@ -561,9 +575,13 @@ const isWholeMonth = (from: string, to: string) => {
   return start.getUTCDate() === 1 && end.getTime() === lastDay.getTime();
 };
 
-// Special hours: "Closed in December", "Closed December 25 (Christmas Day)
-// and January 1", "December 31 (New Year's Eve): 10 AM–2 PM".
-function formatSpecialHours(specialHours: ScheduleData[]): string[] {
+// Special hours, as the lines for dates open with other hours ("Except
+// December 31 (New Year's Eve): Open 10 AM–2 PM") and for dates closed
+// ("Closed in December", "Closed December 25 (Christmas Day) and January 1").
+function formatSpecialHours(specialHours: ScheduleData[]): {
+  except: string[];
+  closed: string[];
+} {
   const months: string[] = [];
   const closedDates: string[] = [];
   const openDates = new Map<string, Interval[]>();
@@ -596,44 +614,331 @@ function formatSpecialHours(specialHours: ScheduleData[]): string[] {
       ]);
     }
   });
-  return [
-    ...(months.length ? [`Closed in ${joinWithAnd(months)}`] : []),
-    ...(closedDates.length ? [`Closed ${joinWithAnd(closedDates)}`] : []),
-    ...Array.from(
+  return {
+    except: Array.from(
       openDates,
       ([dates, intervals]) =>
         `Except ${dates}: Open ${joinWithAnd(mergeIntervals(intervals).map(formatInterval))}`,
     ),
-  ];
+    closed: [
+      ...(months.length ? [`Closed in ${joinWithAnd(months)}`] : []),
+      ...(closedDates.length ? [`Closed ${joinWithAnd(closedDates)}`] : []),
+    ],
+  };
 }
 
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const parseList = (list: string | null | undefined) =>
+  (list || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+// "June to August", "December to February", "March and October", from an
+// RFC 5545 BYMONTH such as "6,7,8". Runs of three months or more read as a
+// range, and a run can carry on from December into January.
+function formatMonths(bymonth: string): string {
+  const months = Array.from(new Set(parseList(bymonth).map(Number)))
+    .filter((month) => month >= 1 && month <= 12)
+    .sort((a, b) => a - b);
+  const set = new Set(months);
+  const next = (month: number) => (month % 12) + 1;
+  const previous = (month: number) => ((month + 10) % 12) + 1;
+  const starts = months.filter((month) => !set.has(previous(month)));
+  const runs = (starts.length ? starts : months.slice(0, 1)).map((start) => {
+    const run = [start];
+    while (set.has(next(run[run.length - 1])) && run.length < months.length) {
+      run.push(next(run[run.length - 1]));
+    }
+    return run;
+  });
+  const parts = runs.flatMap((run) =>
+    run.length >= 3
+      ? [
+          `${MONTH_NAMES[run[0] - 1]} to ${MONTH_NAMES[run[run.length - 1] - 1]}`,
+        ]
+      : run.map((month) => MONTH_NAMES[month - 1]),
+  );
+  return joinWithAnd(parts);
+}
+
+// "4th Thursday", "1st and 3rd Mondays", "last Friday", "Thursday", from an
+// RFC 5545 BYDAY such as "4TH" or "1MO,3MO".
+function formatByday(byday: string): string {
+  const weeksByDay = new Map<number, number[]>();
+  parseList(byday).forEach((part) => {
+    const match = part.match(/^(-?[1-5])?([A-Z]{2})$/);
+    if (!match) return;
+    const day = BYDAY_CODES.indexOf(match[2]) + 1;
+    if (!day) return;
+    const weeks = weeksByDay.get(day) || [];
+    if (match[1]) weeks.push(parseInt(match[1], 10));
+    weeksByDay.set(day, weeks);
+  });
+  return joinWithAnd(
+    Array.from(weeksByDay)
+      .sort(([a], [b]) => a - b)
+      .map(([day, weeks]) =>
+        weeks.length
+          ? `${joinWithAnd(
+              weeks
+                .sort((a, b) => ordinalSortKey(a) - ordinalSortKey(b))
+                .map((week) => ORDINAL_WORDS[week]),
+            )} ${WEEKDAY_NAMES[day - 1]}${weeks.length > 1 ? "s" : ""}`
+          : WEEKDAY_NAMES[day - 1],
+      ),
+  );
+}
+
+// "15th", "last day", "2nd to last day", from a BYMONTHDAY day.
+const formatMonthDay = (day: number) =>
+  day > 0 ? nth(day) : day === -1 ? "last day" : `${nth(-day)} to last day`;
+
+const isEveryMonthDay = (bymonthday: string) => {
+  const days = new Set(parseList(bymonthday).map(Number));
+  return Array.from({ length: 31 }, (_, i) => i + 1).every((day) =>
+    days.has(day),
+  );
+};
+
+// When a recurring closure falls, as GoGetta's editor puts it: "every
+// December 25", "every 4th Thursday of November", "all of August every year",
+// "the 3rd Wednesday of every month", "the 15th of every other month".
+function formatClosureRule(row: ScheduleData): string {
+  const months = row.bymonth ? formatMonths(row.bymonth) : "";
+  const days = parseList(row.bymonthday).map(Number);
+  const interval = row.interval ?? 1;
+  if (row.freq === "YEARLY") {
+    const yearly = interval > 1 ? `${everyNth(interval)} year` : "every year";
+    if (row.bymonthday && isEveryMonthDay(row.bymonthday)) {
+      return `all of ${months} ${yearly}`;
+    }
+    if (days.length && interval <= 1 && days.every((day) => day > 0)) {
+      return `every ${months} ${joinWithAnd(days.map(String))}`;
+    }
+    const when = days.length
+      ? `the ${joinWithAnd(days.map(formatMonthDay))}`
+      : `the ${formatByday(row.byday || "")}`;
+    return interval > 1
+      ? `${when} of ${months}, ${yearly}`
+      : `every ${when.replace(/^the /, "")} of ${months}`;
+  }
+  if (row.freq === "MONTHLY") {
+    const of = `of ${interval > 1 ? everyNth(interval) : "every"} month`;
+    const inMonths = months ? ` in ${months}` : "";
+    if (row.bymonthday && isEveryMonthDay(row.bymonthday)) {
+      return `every day${inMonths}`;
+    }
+    const when = days.length
+      ? joinWithAnd(days.map(formatMonthDay))
+      : formatByday(row.byday || "");
+    return `the ${when} ${of}${inMonths}`;
+  }
+  // Weekly: "Mondays", "every other Monday", "Mondays in July and August".
+  const weekdays = parseList(row.byday)
+    .map((code) => BYDAY_CODES.indexOf(code.slice(-2)) + 1)
+    .filter(Boolean);
+  if (!weekdays.length && row.weekday != null) {
+    weekdays.push(toWeekday(row.weekday));
+  }
+  const unique = Array.from(new Set(weekdays)).sort((a, b) => a - b);
+  const when =
+    interval > 1
+      ? `${everyNth(interval)} ${joinWithAnd(unique.map((day) => WEEKDAY_NAMES[day - 1]))}`
+      : joinWithAnd(unique.map(plural));
+  return `${when}${months ? ` in ${months}` : ""}`;
+}
+
+// "from December 1, 2026", "until January 1, 2027", "from December 1, 2026 to
+// March 1, 2027".
+function formatRuleDates(row: ScheduleData): string {
+  const from = row.valid_from ? formatDate(row.valid_from, true) : null;
+  const to = row.valid_to ? formatDate(row.valid_to, true) : null;
+  if (from && to) return ` from ${from} to ${to}`;
+  if (from) return ` from ${from}`;
+  if (to) return ` until ${to}`;
+  return "";
+}
+
+// Closures that repeat, in one line: "Closed every December 25 (Christmas
+// Day) and the 3rd Wednesday of every month". Closures with the same note
+// share it, as GoGetta saves several dates with one note as several rows:
+// "every December 25 and every January 1 (Christmas and New Year)". With
+// `today`, the dates a closure skips from then on are named: "every December
+// 25, except December 25, 2026".
+function formatClosures(closures: ScheduleData[], today: string | null) {
+  const byNote = new Map<string, { rules: string[]; skipped: string[] }>();
+  closures.forEach((row) => {
+    const note = row.description?.trim() || "";
+    const group = byNote.get(note) || { rules: [], skipped: [] };
+    group.rules.push(`${formatClosureRule(row)}${formatRuleDates(row)}`);
+    if (today) {
+      group.skipped.push(
+        ...(row.exdates || [])
+          .map((date) => date.slice(0, 10))
+          .filter((date) => date >= today),
+      );
+    }
+    byNote.set(note, group);
+  });
+  const parts = Array.from(byNote, ([note, { rules, skipped }]) => {
+    const dates = Array.from(new Set(skipped)).sort();
+    return [
+      joinWithAnd(rules),
+      note ? ` (${note})` : "",
+      dates.length
+        ? `, except ${joinWithAnd(dates.map((date) => formatDate(date, true)))}`
+        : "",
+    ].join("");
+  });
+  return parts.length ? [`Closed ${joinWithAnd(parts)}`] : [];
+}
+
+// The phrases for a schedule's rows: hours every week, on some weeks of the
+// month, and every few weeks or months.
+function formatPhrases(schedule: YourPeerLegacyScheduleData): {
+  phrases: string[];
+  notes: string[];
+} {
+  const rows = allRows(schedule).filter((row) => !row.bymonth);
+  const weekly = formatWeekly(normalizeSchedule(schedule));
+  return {
+    phrases: [
+      ...weekly.phrases,
+      ...formatMonthly(rows.filter((row) => !repeatsEveryFew(row))),
+      ...formatEveryFew(rows.filter(repeatsEveryFew)),
+    ],
+    notes: weekly.notes,
+  };
+}
+
+// Hours in some months only, after the months they run in: "Sat: 9 AM–5 PM
+// (June to August)".
+function formatSeasonal(schedule: YourPeerLegacyScheduleData): string[] {
+  const seasons = new Map<string, YourPeerLegacyScheduleData>();
+  allRows(schedule)
+    .filter((row) => row.bymonth)
+    .forEach((row) => {
+      const key = formatMonths(row.bymonth!);
+      const season = seasons.get(key) || {};
+      const weekday = toWeekday(row.weekday!);
+      season[weekday] = [...(season[weekday] || []), { ...row, bymonth: null }];
+      seasons.set(key, season);
+    });
+  return Array.from(seasons).flatMap(([months, season]) =>
+    formatPhrases(season).phrases.map((phrase) => `${phrase} (${months})`),
+  );
+}
+
+// Dates from `today` on that repeating hours skip, as one-off rows to describe
+// with the special hours: closed, or open with the hours still left that day
+// (another series). Dates other overrides already cover are left to those.
+function skippedDates(
+  rows: ScheduleData[],
+  specialHours: ScheduleData[],
+  today: string,
+): ScheduleData[] {
+  const all = [...rows, ...specialHours];
+  const dates = Array.from(
+    new Set(
+      rows.flatMap((row) =>
+        (row.exdates || [])
+          .map((date) => date.slice(0, 10))
+          .filter(
+            (date) =>
+              date >= today &&
+              !row.closed &&
+              recursOn({ ...row, exdates: null }, date),
+          ),
+      ),
+    ),
+  ).sort();
+  return dates
+    .filter((date) => !overridesOn(all, date).length)
+    .flatMap((date): ScheduleData[] => {
+      const dated = { valid_from: date, valid_to: date, description: null };
+      const open = rowsForDate(rows, specialHours, parseDate(date)).open;
+      return open.length
+        ? open.map((row) => ({ ...row, ...dated, weekday: null }))
+        : [
+            {
+              ...emptyRow(),
+              ...dated,
+              closed: true,
+            },
+          ];
+    });
+}
+
+const emptyRow = (): ScheduleData =>
+  ({
+    id: "",
+    closed: false,
+    opens_at: null as unknown as string,
+    closes_at: null as unknown as string,
+    start_date: null,
+    end_date: null,
+    weekday: null,
+    occasion: null,
+  }) as ScheduleData;
+
 // One line for each part of the schedule, in order: the weekly hours, hours on
-// some weeks of the month or every few weeks, then notes, closures and special
-// hours. Lines are separated by "\n".
+// some weeks of the month or every few weeks, hours in some months only, then
+// notes, closures and special hours. Lines are separated by "\n". With `now`,
+// dates the hours skip from today on are named too.
 export function formatSchedule(
   schedule: YourPeerLegacyScheduleData,
   specialHours: ScheduleData[] = [],
+  now: Date | null = null,
 ): string | null {
   const rows = allRows(schedule);
-  const weekly = formatWeekly(normalizeSchedule(schedule));
-  const phrases = [
-    ...weekly.phrases,
-    ...formatMonthly(rows.filter((row) => !repeatsEveryFew(row))),
-    ...formatEveryFew(rows.filter(repeatsEveryFew)),
+  const today = now ? newYorkDate(now) : null;
+  const oneOffs = [
+    ...specialHours.filter(isOneOff),
+    ...(today ? skippedDates(rows, specialHours, today) : []),
   ];
+  const closures = formatClosures(
+    specialHours.filter(isRecurringClosure),
+    today,
+  );
+  const special = formatSpecialHours(oneOffs);
+  const { phrases: allYear, notes: weeklyNotes } = formatPhrases(schedule);
+  const phrases = [...allYear, ...formatSeasonal(schedule)];
   if (!phrases.length) {
     // Only dated hours, e.g. a one-time event: "Open November 14: 10 AM–2 PM."
-    const special = formatSpecialHours(specialHours).map((text) =>
-      text.replace(/^Except (.*): Open /, "Open $1: "),
-    );
-    return special.length ? special.join("\n") : null;
+    const lines = [
+      ...special.except.map((text) =>
+        text.replace(/^Except (.*): Open /, "Open $1: "),
+      ),
+      ...closures,
+      ...special.closed,
+    ];
+    return lines.length ? lines.join("\n") : null;
   }
 
+  // Dates with other hours read right after the hours they change, before the
+  // closures.
   const validRange = formatValidRange(rows);
   const notes = [
-    ...weekly.notes,
+    ...weeklyNotes,
     ...(validRange ? [validRange] : []),
-    ...formatSpecialHours(specialHours),
+    ...special.except,
+    ...closures,
+    ...special.closed,
   ];
   return [...phrases, ...notes].join("\n");
 }
@@ -706,7 +1011,12 @@ function hasCalendarRules(
   return (
     specialHours.length > 0 ||
     rows.some(
-      (row) => row.valid_from || row.valid_to || getOrdinals(row).length > 0,
+      (row) =>
+        row.valid_from ||
+        row.valid_to ||
+        row.bymonth ||
+        row.exdates?.length ||
+        getOrdinals(row).length > 0,
     )
   );
 }
@@ -787,37 +1097,24 @@ function describeCalendarDay(target: number, today: Date): string {
   return ` ${weekday}, ${formatDate(date.toISOString(), false)}`;
 }
 
-// The rows that apply on a calendar date (a UTC midnight): the special-hours
-// entries covering it, which replace the regular hours (`open` holds those
-// with hours, so a closed entry leaves it empty), or else the regular rows for
-// that weekday, season and week of the month.
+// The rows that apply on a calendar date (a UTC midnight), by the rules in
+// schedule-rules.ts: the special hours on it (one-offs, or else closures that
+// repeat), which replace the regular hours (`open` holds those with hours, so
+// a closure leaves it empty), or else the regular rows that occur on it.
 function rowsForDate(
   rows: ScheduleData[],
   specialHours: ScheduleData[],
   date: Date,
 ): { open: ScheduleData[]; special: ScheduleData[] } {
   const isoDate = date.toISOString().slice(0, 10);
-  const weekday = toWeekday(date.getUTCDay());
-  const hasHours = (row: ScheduleData) =>
-    !row.closed && !!row.opens_at && !!row.closes_at;
-  const special = specialHours.filter(
-    (entry) =>
-      (entry.weekday == null || toWeekday(entry.weekday) === weekday) &&
-      isWithin(isoDate, entry.valid_from, entry.valid_to || entry.valid_from),
+  const { rows: applying, override } = rowsOn(
+    [...rows, ...specialHours],
+    isoDate,
   );
-  if (special.length) {
-    return { open: special.filter(hasHours), special };
-  }
-  const open = rows.filter(
-    (row) =>
-      hasHours(row) &&
-      row.weekday != null &&
-      toWeekday(row.weekday) === weekday &&
-      isWithin(isoDate, row.valid_from, row.valid_to) &&
-      matchesOrdinal(row, date) &&
-      matchesInterval(row, date),
+  const open = applying.filter(
+    (row) => !row.closed && !!row.opens_at && !!row.closes_at,
   );
-  return { open, special: [] };
+  return { open, special: override ? applying : [] };
 }
 
 export interface DaySchedule {
@@ -840,14 +1137,13 @@ export function getDaySchedule(
   const day = parseDate(date);
   const { open, special } = rowsForDate(rows, specialHours, day);
   // Hours that run past midnight the day before carry on into this one,
-  // e.g. Friday 8 PM–2 AM shows Saturday as open 12–2 AM. Special hours on
-  // this date replace everything on it, so a closure ends them at midnight.
-  const carriedOver = special.length
-    ? []
-    : rowsForDate(rows, specialHours, addDays(day, -1))
-        .open.map((row) => toInterval(row.opens_at, row.closes_at))
-        .filter(({ close }) => close > MINUTES_PER_DAY)
-        .map(({ close }) => ({ open: 0, close: close - MINUTES_PER_DAY }));
+  // e.g. Friday 8 PM–2 AM shows Saturday as open 12–2 AM. Hours belong to the
+  // day they start on, so they carry on even into a closed date, as in the
+  // API's open-now search.
+  const carriedOver = rowsForDate(rows, specialHours, addDays(day, -1))
+    .open.map((row) => toInterval(row.opens_at, row.closes_at))
+    .filter(({ close }) => close > MINUTES_PER_DAY)
+    .map(({ close }) => ({ open: 0, close: close - MINUTES_PER_DAY }));
   const intervals = mergeIntervals([
     ...carriedOver,
     ...open.map((row) => toInterval(row.opens_at, row.closes_at)),
@@ -906,7 +1202,7 @@ function getCalendarOpenStatus(
   const { date: today, minutes: current } = newYorkToday(now);
 
   const rowsByOffset = new Map<number, ReturnType<typeof rowsForDate>>();
-  const rowsOn = (offset: number) => {
+  const rowsOnDay = (offset: number) => {
     if (!rowsByOffset.has(offset)) {
       rowsByOffset.set(
         offset,
@@ -915,20 +1211,14 @@ function getCalendarOpenStatus(
     }
     return rowsByOffset.get(offset)!;
   };
-  // The open intervals on the day `offset` days from today, in minutes from
-  // the start of today. Special hours on the next date replace everything on
-  // it, so hours running past midnight end there.
+  // The open intervals that start on the day `offset` days from today, in
+  // minutes from the start of today. Hours running past midnight carry on
+  // into the next day, even a closed one.
   const intervalsOn = (offset: number): Interval[] => {
-    const endOfDay = rowsOn(offset + 1).special.length
-      ? MINUTES_PER_DAY
-      : Infinity;
     const dayStart = offset * MINUTES_PER_DAY;
-    return rowsOn(offset).open.map((row) => {
+    return rowsOnDay(offset).open.map((row) => {
       const { open, close } = toInterval(row.opens_at, row.closes_at);
-      return {
-        open: dayStart + open,
-        close: dayStart + Math.min(close, endOfDay),
-      };
+      return { open: dayStart + open, close: dayStart + close };
     });
   };
 

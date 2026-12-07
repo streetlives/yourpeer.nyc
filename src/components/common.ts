@@ -596,10 +596,15 @@ export interface ScheduleData {
   weekday: number | null;
   occasion: string | null;
   // HSDS 3.0 schedule fields. Optional because older API responses lack them.
-  freq?: "WEEKLY" | "MONTHLY" | null;
+  freq?: "WEEKLY" | "MONTHLY" | "YEARLY" | null;
   interval?: number | null;
   byday?: string | null; // RFC 5545 BYDAY, e.g. "FR", "2FR", "-1MO"
   bymonthday?: string | null;
+  // RFC 5545 BYMONTH, e.g. "6,7,8": the months a row repeats in.
+  bymonth?: string | null;
+  // Dates (YYYY-MM-DD) a repeating row skips, as Google Calendar's "delete
+  // this occurrence".
+  exdates?: string[] | null;
   valid_from?: string | null; // YYYY-MM-DD
   valid_to?: string | null; // YYYY-MM-DD
   description?: string | null;
@@ -945,7 +950,9 @@ export interface YourPeerLegacyServiceData {
   info: string[];
   closed: boolean;
   schedule: YourPeerLegacyScheduleData;
-  // Dated overrides of the regular hours, e.g. closed on Christmas Day.
+  // Overrides of the regular hours: one-off dates (closed on Christmas Day
+  // 2026, or open 10 AM–2 PM that day) and closures that repeat (closed every
+  // December 25). See schedule-rules.ts.
   specialHours?: ScheduleData[];
   docs: string[] | null;
   referral_letter: boolean | null;

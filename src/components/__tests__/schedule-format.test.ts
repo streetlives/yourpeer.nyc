@@ -678,7 +678,7 @@ describe("week lists and special hours", () => {
 
   test("labelled special hours", () => {
     expect(formatSchedule(weekdays, [christmas, newYearsEve])).toBe(
-      "Mon–Fri: 9 AM–5 PM\nClosed December 25 (Christmas Day)\nExcept December 31 (New Year's Eve): Open 10 AM–2 PM",
+      "Mon–Fri: 9 AM–5 PM\nExcept December 31 (New Year's Eve): Open 10 AM–2 PM\nClosed December 25 (Christmas Day)",
     );
   });
 
@@ -873,7 +873,10 @@ describe("getDaySchedule", () => {
     expect(getDaySchedule(fridayNights, [], "2026-11-08").hours).toEqual([]);
   });
 
-  test("special hours on the next date end overnight hours at midnight", () => {
+  // As in the API's open-now search (schedule-cases.json, "a one-off rules
+  // the occurrences that start on its dates, not the night before's"), hours
+  // belong to the day they start on.
+  test("a closed date doesn't cut the night before short", () => {
     const fridayNights = { "5": [hours("20:00:00", "02:00:00")] };
     const closedSaturday: ScheduleData = {
       ...thanksgiving,
@@ -885,21 +888,30 @@ describe("getDaySchedule", () => {
       getDaySchedule(fridayNights, [closedSaturday], "2026-11-07"),
     ).toEqual({
       date: "2026-11-07",
-      hours: [],
-      intervals: [],
+      hours: ["midnight–2 AM"],
+      intervals: [{ open: 0, close: 120 }],
       special: { label: null, closed: true },
     });
-    // Saturday 1 AM (EST): the closure wins over Friday night's hours.
+    // Saturday 12:30 AM (EST): still Friday night's hours.
     expect(
-      getOpenStatus(fridayNights, new Date("2026-11-07T01:00:00-05:00"), [
+      getOpenStatus(fridayNights, new Date("2026-11-07T00:30:00-05:00"), [
         closedSaturday,
       ])?.label,
-    ).toBe("Closed · Opens Friday at 8 PM");
+    ).toBe("Open now · Closes at 2 AM");
     expect(
       getOpenStatus(fridayNights, new Date("2026-11-06T22:00:00-05:00"), [
         closedSaturday,
       ])?.label,
-    ).toBe("Open now · Closes tomorrow at midnight");
+    ).toBe("Open now · Closes tomorrow at 2 AM");
+    // Friday the 13th is closed, so Saturday the 14th has nothing to carry.
+    const closedFriday = {
+      ...closedSaturday,
+      valid_from: "2026-11-13",
+      valid_to: "2026-11-13",
+    };
+    expect(
+      getDaySchedule(fridayNights, [closedFriday], "2026-11-14").hours,
+    ).toEqual([]);
   });
 
   test("overnight hours split at midnight run into the next day", () => {

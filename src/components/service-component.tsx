@@ -80,7 +80,12 @@ export default function Service({
   // otherwise, check that description, info are non-empty
   // or that there are some docs required
   // or that there is a schedule we can describe
-  const scheduleText = formatSchedule(service.schedule, service.specialHours);
+  // Dates the hours skip are named once `now` is known, after hydration.
+  const scheduleText = formatSchedule(
+    service.schedule,
+    service.specialHours,
+    now,
+  );
   const scheduleNote = getScheduleNote(service.schedule);
   const hasSomethingToShow = service.closed
     ? !!service.info.length
