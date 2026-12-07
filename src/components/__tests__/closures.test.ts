@@ -96,7 +96,28 @@ describe("closures that repeat", () => {
           description: "Christmas and New Year",
         }),
       ],
-      "Closed every December 25, 26, 27, 28, 29, 30, and 31 and every January 1 (Christmas and New Year)",
+      "Closed every December 25 to January 1 (Christmas and New Year)",
+    ],
+    [
+      "a range within a month, a date, and a holiday that moves, with one note",
+      [
+        row({
+          closed: true,
+          freq: "YEARLY",
+          bymonth: "12",
+          bymonthday: "24,25,26,31",
+          description: "Holidays",
+        }),
+        row({
+          closed: true,
+          freq: "YEARLY",
+          bymonth: "1",
+          bymonthday: "1",
+          description: "Holidays",
+        }),
+        { ...thanksgiving, description: "Holidays" },
+      ],
+      "Closed every December 24 to December 26, every December 31 to January 1, and every 4th Thursday of November (Holidays)",
     ],
     [
       "several, with dates they stop or start",
