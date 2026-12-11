@@ -890,6 +890,52 @@ export async function fetchComments(locationId: string): Promise<Comment[]> {
   });
 }
 
+export interface CommentContact {
+  id: string;
+  contact_info: string;
+}
+
+// Commenters' emails, which the public GET /comments leaves out. The API only
+// answers admins and accounts representing the location's organization, and
+// API Gateway refuses the request outright without a Cognito token. Call this
+// only from the browser for a signed-in user: the result must never reach a
+// cache or a page rendered for anonymous visitors.
+export async function fetchCommentContacts(
+  locationId: string,
+): Promise<CommentContact[]> {
+  const token = await getAuthToken();
+  if (!token) {
+    return [];
+  }
+
+  const res = await axios.get<CommentContact[]>(
+    `${NEXT_PUBLIC_GO_GETTA_PROD_URL}/comment-contacts`,
+    {
+      params: { locationId },
+      headers: { Authorization: token },
+    },
+  );
+
+  return res.data;
+}
+
+export function mergeCommentContacts(
+  comments: Comment[],
+  contacts: CommentContact[] | undefined,
+): Comment[] {
+  if (!contacts?.length) {
+    return comments;
+  }
+
+  const contactInfoById = new Map(
+    contacts.map((contact) => [contact.id, contact.contact_info]),
+  );
+  return comments.map((comment) => {
+    const contactInfo = contactInfoById.get(comment.id);
+    return contactInfo ? { ...comment, contact_info: contactInfo } : comment;
+  });
+}
+
 export async function getFeedbackHighlights(
   locationId: string,
 ): Promise<CommentHighlights> {
