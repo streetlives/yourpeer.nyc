@@ -6,15 +6,10 @@ import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { LOCATION_ROUTE } from "./common";
 import FiltersPopup from "./filters-popup";
+import LocationsMap from "./map";
 import { MapLoadingAnimation } from "./map-loading-animation";
 
-export function MainComponent({
-  mapContainer,
-  sidePanel,
-}: {
-  mapContainer: React.ReactNode;
-  sidePanel: React.ReactNode;
-}) {
+export function MainComponent({ sidePanel }: { sidePanel: React.ReactNode }) {
   const currentPath = usePathname() as string;
   const [ignore, firstPathComponent, secondPathComponent] =
     currentPath.split("/");
@@ -50,7 +45,9 @@ export function MainComponent({
         id="map_container"
         className="w-full md:block md:w-1/2 lg:w-2/3 bg-gray-300 flex-1 relative"
       >
-        <Suspense fallback={<MapLoadingAnimation />}>{mapContainer}</Suspense>
+        <Suspense fallback={<MapLoadingAnimation />}>
+          <LocationsMap />
+        </Suspense>
       </div>
     </main>
   );

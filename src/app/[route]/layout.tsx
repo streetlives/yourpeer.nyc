@@ -24,7 +24,6 @@ import GTProdGuardScript from "@/components/gt-prod-guard-script";
 const SHOW_DONATION_BANNER = process.env.NEXT_PUBLIC_DONATION_BANNER === "true";
 
 export default async function LocationsLayout(props: {
-  mapContainer: React.ReactNode;
   sidePanel: React.ReactNode;
   staticPage: React.ReactNode;
   params: Promise<{ route: string }>;
@@ -33,7 +32,7 @@ export default async function LocationsLayout(props: {
 
   const { route } = params;
 
-  const { mapContainer, sidePanel, staticPage } = props;
+  const { sidePanel, staticPage } = props;
 
   return (
     <>
@@ -49,10 +48,7 @@ export default async function LocationsLayout(props: {
                   <div>
                     <LocationsNavbarResourceRoutes />
                   </div>
-                  <MainComponent
-                    mapContainer={mapContainer}
-                    sidePanel={sidePanel}
-                  />
+                  <MainComponent sidePanel={sidePanel} />
                 </div>
               </GeoCoordinatesProvider>
             </div>

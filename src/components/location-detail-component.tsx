@@ -19,7 +19,7 @@ import LocationServices from "@/components/location-detail/location-services";
 import StreetView from "@/components/location-detail/street-view";
 import { Button } from "@/components/ui/button";
 import { useReply } from "@/context/ReplyContext";
-import { useFilters } from "@/lib/store";
+import { useFilters, useMapStore } from "@/lib/store";
 import { Authenticator } from "@aws-amplify/ui-react";
 import { PlusCircleIcon } from "@heroicons/react/24/solid";
 import { useRouter } from "next/navigation";
@@ -75,9 +75,23 @@ export default function LocationDetailComponent({
     (state) => state.setDetailPanelLoading,
   );
 
+  const setLocationDetailPin = useMapStore(
+    (state) => state.setLocationDetailPin,
+  );
+
   useEffect(() => {
     setDetailPanelLoading(false);
   }, [setDetailPanelLoading]);
+
+  useEffect(() => {
+    setLocationDetailPin({
+      id: location.id,
+      name: location.location_name,
+      slug,
+      position: { coordinates: [location.lng, location.lat] },
+      closed: location.closed,
+    });
+  }, [location, slug, setLocationDetailPin]);
 
   function hideReportIssueForm() {
     setIsShowingReportIssueForm(false);

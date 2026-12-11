@@ -3,10 +3,10 @@
 "use client";
 
 import { useCookies } from "next-client-cookies";
-import React, { createContext, useState } from "react";
-import { Position } from "./common";
+import React, { createContext, useCallback, useMemo, useState } from "react";
+import { LAST_SET_PARAMS_COOKIE_NAME, Position } from "./common";
 import { PreviousParams } from "./get-previous-params";
-import { usePreviousParamsOnClient } from "./use-previous-params-client";
+import { parsePreviousParamsCookie } from "./use-previous-params-client";
 
 const NEXT_PUBLIC_GO_GETTA_PROD_URL = process.env.NEXT_PUBLIC_GO_GETTA_PROD_URL;
 
@@ -125,44 +125,52 @@ export const GeoCoordinatesProvider: React.FC<{
   children: React.ReactNode;
 }> = ({ children }) => {
   const cookies = useCookies();
-  const previousParams = usePreviousParamsOnClient();
   const [userPosition, setUserPosition] = useState<Position>();
-  function refreshUserPosition(
-    cb?: () => void,
-    errBack?: (err: GeolocationPositionError | undefined) => void,
-  ) {
-    cookies.remove("latitude");
-    cookies.remove("longitude");
-    window.navigator.geolocation.getCurrentPosition(
-      (userPosition) => {
-        const position: Position = {
-          lat: userPosition.coords.latitude,
-          lng: userPosition.coords.longitude,
-        };
-        logGeoEvent(position, previousParams);
-        setUserPosition(position);
-        cookies.set("latitude", userPosition.coords.latitude.toString());
-        cookies.set("longitude", userPosition.coords.longitude.toString());
-        // TODO: we want to change the selection to "nearby"
-        // if the selection had not been previously explicitly set.
-        if (cb) {
-          cb();
-        }
-      },
-      (error) => {
-        if (errBack) {
-          errBack(error);
-        }
-      },
-    );
-  }
+  const refreshUserPosition = useCallback(
+    (
+      cb?: () => void,
+      errBack?: (err: GeolocationPositionError | undefined) => void,
+    ) => {
+      const previousParams = parsePreviousParamsCookie(
+        cookies.get(LAST_SET_PARAMS_COOKIE_NAME),
+      );
+      cookies.remove("latitude");
+      cookies.remove("longitude");
+      window.navigator.geolocation.getCurrentPosition(
+        (userPosition) => {
+          const position: Position = {
+            lat: userPosition.coords.latitude,
+            lng: userPosition.coords.longitude,
+          };
+          logGeoEvent(position, previousParams);
+          setUserPosition(position);
+          cookies.set("latitude", userPosition.coords.latitude.toString());
+          cookies.set("longitude", userPosition.coords.longitude.toString());
+          // TODO: we want to change the selection to "nearby"
+          // if the selection had not been previously explicitly set.
+          if (cb) {
+            cb();
+          }
+        },
+        (error) => {
+          if (errBack) {
+            errBack(error);
+          }
+        },
+      );
+    },
+    [cookies],
+  );
+
+  // Changing a cookie re-renders this component. Without useMemo that would also change the
+  // context, and React would stop waiting for the list being streamed and render it again.
+  const value = useMemo(
+    () => ({ userPosition, refreshUserPosition }),
+    [userPosition, refreshUserPosition],
+  );
+
   return (
-    <GeoCoordinatesContext.Provider
-      value={{
-        userPosition,
-        refreshUserPosition,
-      }}
-    >
+    <GeoCoordinatesContext.Provider value={value}>
       {children}
     </GeoCoordinatesContext.Provider>
   );

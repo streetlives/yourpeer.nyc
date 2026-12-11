@@ -1,17 +1,16 @@
 import { Marker } from "@vis.gl/react-google-maps";
-import { SimplifiedLocationData } from "./common";
+import { memo } from "react";
 import { activeMarkerIcon } from "./map-common";
+import { MapPin } from "./map-pins";
 
-export default function LocationStubMarker({
+function LocationStubMarker({
   locationStub,
-  activeLocationSlug,
-  handleClickOnLocationStubMarker,
+  isActive = false,
+  onClick,
 }: {
-  locationStub: SimplifiedLocationData;
-  activeLocationSlug?: string;
-  handleClickOnLocationStubMarker?: (
-    locationStub: SimplifiedLocationData,
-  ) => void;
+  locationStub: MapPin;
+  isActive?: boolean;
+  onClick?: (locationStub: MapPin) => void;
 }) {
   return (
     <Marker
@@ -20,14 +19,12 @@ export default function LocationStubMarker({
         lng: locationStub.position.coordinates[0],
       }}
       clickable={true}
-      onClick={() =>
-        handleClickOnLocationStubMarker &&
-        activeLocationSlug !== locationStub.slug &&
-        handleClickOnLocationStubMarker(locationStub)
-      }
+      onClick={() => {
+        if (!isActive) onClick?.(locationStub);
+      }}
       title={locationStub.name}
       icon={
-        activeLocationSlug === locationStub.slug
+        isActive
           ? activeMarkerIcon
           : locationStub.closed
             ? {
@@ -42,3 +39,7 @@ export default function LocationStubMarker({
     />
   );
 }
+
+// Every marker that re-renders is also updated in Google Maps, so skip the ones whose pin hasn't
+// changed.
+export default memo(LocationStubMarker);
