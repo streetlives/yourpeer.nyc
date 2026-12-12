@@ -363,7 +363,9 @@ function formatWeekly(normalized: NormalizedSchedule): {
     const gapStart = close - MINUTES_PER_DAY;
     if (gapStart >= 0 && open > gapStart && open - gapStart <= 4 * 60) {
       return {
-        phrases: [`Daily: Open except ${formatInterval({ open: gapStart, close: open })}`],
+        phrases: [
+          `Daily: Open except ${formatInterval({ open: gapStart, close: open })}`,
+        ],
         notes: [],
       };
     }
