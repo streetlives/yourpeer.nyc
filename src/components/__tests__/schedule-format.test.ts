@@ -221,6 +221,11 @@ describe("formatSchedule", () => {
       "Daily: 8 PM–8 AM (next day)",
     ],
     [
+      "short daily closure in an otherwise round-the-clock service",
+      on(EVERY_DAY, ["00:00:00", "15:00:00"], ["16:30:00", "23:59:00"]),
+      "Daily: Open except 3–4:30 PM",
+    ],
+    [
       "overnight split at midnight on weeknights (holy-apostles-soup-kitchen-chelsea)",
       {
         ...on([1], ["21:00:00", "23:59:00"]),
@@ -370,6 +375,18 @@ describe("getOpenStatus", () => {
       on(EVERY_DAY, ["00:00:00", "08:00:00"], ["20:00:00", "23:59:00"]),
       "2026-10-06T03:00:00",
       "Open now · Closes at 8 AM",
+    ],
+    [
+      "daily afternoon gap, before closing",
+      on(EVERY_DAY, ["00:00:00", "15:00:00"], ["16:30:00", "23:59:00"]),
+      "2026-10-05T12:00:00",
+      "Open now · Closes at 3 PM",
+    ],
+    [
+      "daily afternoon gap, while closed",
+      on(EVERY_DAY, ["00:00:00", "15:00:00"], ["16:30:00", "23:59:00"]),
+      "2026-10-05T15:30:00",
+      "Closed · Opens at 4:30 PM",
     ],
     ["no schedule", {}, "2026-10-05T12:00:00", null],
   ])("%s", (_, schedule, now, expected) => {
