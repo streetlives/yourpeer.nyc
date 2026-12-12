@@ -6,6 +6,7 @@
 
 import { fetchInternalApi } from "./internal-api-fetcher";
 import { getRestrictedPostalCodes } from "./service-postal-codes";
+import { getServiceLanguageNames } from "./service-languages";
 import _ from "underscore";
 import { isOneOff, isRecurringClosure } from "./schedule-rules";
 import {
@@ -400,6 +401,7 @@ function filter_services_by_name(
         services.push({
           id: service.id,
           postalCodes: getRestrictedPostalCodes(service.ServiceAreas),
+          languages: getServiceLanguageNames(service.Languages),
           name: service["name"],
           description: service["description"],
           category: service["Taxonomies"][0]["parent_name"],
