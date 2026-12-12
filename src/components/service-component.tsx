@@ -28,6 +28,7 @@ import {
   getScheduleNote,
 } from "./schedule-format";
 import ServiceCalendar from "./service-calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 function formatAgeMaxSuffix(age_max: number): string {
   const remainder = age_max % 10;
@@ -93,6 +94,7 @@ export default function Service({
         service.description ||
         service.info.length ||
         service.docs?.filter((doc) => doc.trim() !== "None").length ||
+        service.postalCodes?.length ||
         scheduleText
       );
 
@@ -226,6 +228,45 @@ export default function Service({
                       ></p>
                     ) : undefined}
                     <ul className="flex flex-col space-y-3">
+                      {service.postalCodes?.length ? (
+                        <li className="text-dark text-sm">
+                          <Popover>
+                            <PopoverTrigger asChild>
+                              <button
+                                type="button"
+                                className="text-blue underline text-left"
+                                aria-label={`Show all ${service.postalCodes.length} service ZIP codes`}
+                              >
+                                <TranslatableText text="Serves" />{" "}
+                                <span className="notranslate">
+                                  {service.postalCodes[0]}
+                                </span>
+                                {service.postalCodes.length > 1 && (
+                                  <>
+                                    {" "}
+                                    <TranslatableText text="and" />{" "}
+                                    <span>{service.postalCodes.length - 1}</span>{" "}
+                                    <TranslatableText text="more" />
+                                  </>
+                                )}
+                              </button>
+                            </PopoverTrigger>
+                            <PopoverContent align="start" className="w-56">
+                              <p className="font-medium mb-2">
+                                <TranslatableText text="Service ZIP codes" />
+                              </p>
+                              <ul
+                                className="max-h-48 overflow-y-auto space-y-1"
+                                aria-label="Service ZIP codes"
+                              >
+                                {service.postalCodes.map((code) => (
+                                  <li key={code}>{code}</li>
+                                ))}
+                              </ul>
+                            </PopoverContent>
+                          </Popover>
+                        </li>
+                      ) : undefined}
                       {scheduleText ? (
                         <li className="flex items-start space-x-2">
                           <span className="text-success">
