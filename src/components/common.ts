@@ -943,6 +943,8 @@ export type YourPeerLegacyScheduleData = Record<number, ScheduleData[]>;
 
 export interface YourPeerLegacyServiceData {
   id: string;
+  postalCodes: string[];
+  languages: string[];
   name: string | null;
   description: string | null;
   category: TaxonomyCategory | null;

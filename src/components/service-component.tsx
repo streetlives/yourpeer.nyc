@@ -28,6 +28,62 @@ import {
   getScheduleNote,
 } from "./schedule-format";
 import ServiceCalendar from "./service-calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+
+function ServiceListPopover({
+  label,
+  title,
+  items,
+  preserveItems,
+}: {
+  label: string;
+  title: string;
+  items: string[];
+  preserveItems?: boolean;
+}) {
+  if (!items.length) return null;
+
+  return (
+    <li className="text-dark text-sm">
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="text-blue underline text-left"
+            aria-label={`Show all ${items.length} ${title.toLowerCase()}`}
+          >
+            <TranslatableText text={label} />{" "}
+            <span className={preserveItems ? "notranslate" : undefined}>
+              {items[0]}
+            </span>
+            {items.length > 1 && (
+              <>
+                {" "}
+                <TranslatableText text="and" /> <span>{items.length - 1}</span>{" "}
+                <TranslatableText text="more" />
+              </>
+            )}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-56">
+          <p className="font-medium mb-2">
+            <TranslatableText text={title} />
+          </p>
+          <ul className="max-h-48 overflow-y-auto space-y-1" aria-label={title}>
+            {items.map((item) => (
+              <li
+                key={item}
+                className={preserveItems ? "notranslate" : undefined}
+              >
+                {item}
+              </li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
+    </li>
+  );
+}
 
 function formatAgeMaxSuffix(age_max: number): string {
   const remainder = age_max % 10;
@@ -93,6 +149,8 @@ export default function Service({
         service.description ||
         service.info.length ||
         service.docs?.filter((doc) => doc.trim() !== "None").length ||
+        service.postalCodes?.length ||
+        service.languages?.length ||
         scheduleText
       );
 
@@ -226,6 +284,17 @@ export default function Service({
                       ></p>
                     ) : undefined}
                     <ul className="flex flex-col space-y-3">
+                      <ServiceListPopover
+                        label="Serves"
+                        title="Service ZIP codes"
+                        items={service.postalCodes ?? []}
+                        preserveItems
+                      />
+                      <ServiceListPopover
+                        label="Languages:"
+                        title="Service languages"
+                        items={service.languages ?? []}
+                      />
                       {scheduleText ? (
                         <li className="flex items-start space-x-2">
                           <span className="text-success">
