@@ -347,6 +347,30 @@ function formatWeekly(normalized: NormalizedSchedule): {
     return { phrases: ["Open 24/7"], notes: [] };
   }
 
+  // A short daily closure in an otherwise round-the-clock service is easier
+  // to understand as the gap. Joining the two open rows at midnight otherwise
+  // describes the long interval as "4:30 PM–3 PM (next day)".
+  const dailyIntervals = WEEKDAY_NAMES.map((_, index) => normalized[index + 1]);
+  if (
+    dailyIntervals.every(
+      (intervals) =>
+        intervals?.length === 1 &&
+        intervals[0].open === dailyIntervals[0]?.[0]?.open &&
+        intervals[0].close === dailyIntervals[0]?.[0]?.close,
+    )
+  ) {
+    const { open, close } = dailyIntervals[0][0];
+    const gapStart = close - MINUTES_PER_DAY;
+    if (gapStart >= 0 && open > gapStart && open - gapStart <= 4 * 60) {
+      return {
+        phrases: [
+          `Daily: Open except ${formatInterval({ open: gapStart, close: open })}`,
+        ],
+        notes: [],
+      };
+    }
+  }
+
   // Days that share the exact same list of hours are described together.
   const groups = new Map<string, number[]>();
   days.forEach((day) => {
