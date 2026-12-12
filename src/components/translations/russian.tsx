@@ -147,6 +147,7 @@ const translations: Record<string, string> = {
   "#service-component-HideCalendar": "Скрыть календарь",
   "#service-calendar-Open": "Открыто",
   "#service-calendar-Closed": "Закрыто",
+  "#service-calendar-ScheduledClosure": "Плановое закрытие",
   "#service-calendar-SpecialHours": "Особые часы работы",
   "Only serves people who are clients of the organization":
     "Чтобы воспользоваться данной услугой Вы должны быть членом этой организации",
