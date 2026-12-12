@@ -51,6 +51,11 @@ const thanksgiving = row({
   description: "Thanksgiving",
 });
 const thirdWednesday = row({ closed: true, freq: "MONTHLY", byday: "3WE" });
+const firstSevenDates = row({
+  closed: true,
+  freq: "MONTHLY",
+  bymonthday: "1,2,3,4,5,6,7",
+});
 const august = row({
   closed: true,
   freq: "YEARLY",
@@ -73,6 +78,11 @@ describe("closures that repeat", () => {
       "Closed the 3rd Wednesday of every month",
     ],
     ["all of August every year", [august], "Closed all of August every year"],
+    [
+      "dates 1–7 of every month",
+      [firstSevenDates],
+      "Closed dates 1–7 of every month",
+    ],
     [
       "the last day of every month",
       [row({ closed: true, freq: "MONTHLY", bymonthday: "-1" })],
@@ -161,6 +171,31 @@ describe("closures that repeat", () => {
     expect(
       getDaySchedule(weekdays, [thanksgiving], "2027-11-25").hours,
     ).toEqual([]);
+  });
+
+  test("a monthly date range closes the first seven dates, not an entire weekday week", () => {
+    expect(
+      getDaySchedule({ 3: [open(3)] }, [firstSevenDates], "2026-12-02"),
+    ).toMatchObject({
+      hours: [],
+      special: { closed: true, rule: "dates 1–7 of every month" },
+    });
+    expect(
+      getDaySchedule({ 3: [open(3)] }, [firstSevenDates], "2026-12-09").hours,
+    ).toEqual(["9 AM–5 PM"]);
+    expect(
+      getDaySchedule({ 3: [open(3)] }, [firstSevenDates], "2027-01-06").hours,
+    ).toEqual([]);
+  });
+
+  test("a whole-month yearly closure marks August and leaves September hours intact", () => {
+    expect(getDaySchedule(weekdays, [august], "2027-08-02")).toMatchObject({
+      hours: [],
+      special: { closed: true, rule: "all of August every year" },
+    });
+    expect(getDaySchedule(weekdays, [august], "2027-09-01").hours).toEqual([
+      "9 AM–5 PM",
+    ]);
   });
 
   test("count in the open status", () => {

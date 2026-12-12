@@ -22,7 +22,9 @@ test("shows closures on the calendar", async ({ page }) => {
 
   // The 3rd Wednesday is closed; the 2nd and 4th are open.
   await expect(
-    page.getByRole("button", { name: "Wednesday, December 16: Closed" }),
+    page.getByRole("button", {
+      name: "Wednesday, December 16: Closed (the 3rd Wednesday of every month)",
+    }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Wednesday, December 23: 9 AM–5 PM" }),
