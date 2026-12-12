@@ -1,5 +1,11 @@
 // TODO: populate this
 const translations: Record<string, string> = {
+  Serves: "Обслуживает",
+  and: "и",
+  more: "ещё",
+  "Service ZIP codes": "Почтовые индексы обслуживания",
+  "Languages:": "Языки:",
+  "Service languages": "Языки обслуживания",
   "Free support services validated by your peers":
     "Бесплатные социальные услуги, проверенные людьми, прошедшими через сложные жизненные ситуации",
   "Search through 2,800+ free support services across NYC":
