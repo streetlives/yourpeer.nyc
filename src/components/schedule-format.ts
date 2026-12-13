@@ -708,6 +708,22 @@ function formatByday(byday: string): string {
 const formatMonthDay = (day: number) =>
   day > 0 ? nth(day) : day === -1 ? "last day" : `${nth(-day)} to last day`;
 
+// GoGetta's monthly closure control saves a date range as one BYMONTHDAY list.
+// Keep that range readable instead of listing every ordinal separately.
+function formatConsecutiveMonthDays(days: number[]): string | null {
+  const sorted = Array.from(new Set(days)).sort((a, b) => a - b);
+  if (
+    sorted.length < 2 ||
+    sorted.some(
+      (day, index) =>
+        day < 1 || day > 31 || (index > 0 && day !== sorted[index - 1] + 1),
+    )
+  ) {
+    return null;
+  }
+  return `dates ${sorted[0]}–${sorted[sorted.length - 1]}`;
+}
+
 const isEveryMonthDay = (bymonthday: string) => {
   const days = new Set(parseList(bymonthday).map(Number));
   return Array.from({ length: 31 }, (_, i) => i + 1).every((day) =>
@@ -722,8 +738,19 @@ function formatClosureRule(row: ScheduleData): string {
   const months = row.bymonth ? formatMonths(row.bymonth) : "";
   const days = parseList(row.bymonthday).map(Number);
   const interval = row.interval ?? 1;
+  // BYDAY and BYMONTHDAY intersect. A rule such as Saturdays in Dec 26–31
+  // must not be described as closed on every date in that range.
+  const intersectionWeekday =
+    row.byday && days.length
+      ? `${formatByday(row.byday)}${/^(MO|TU|WE|TH|FR|SA|SU)$/.test(row.byday) ? "s" : ""}`
+      : "";
+  const intersectionDates =
+    formatConsecutiveMonthDays(days)?.replace(/^dates /, "") ||
+    joinWithAnd(days.map(String));
   if (row.freq === "YEARLY") {
     const yearly = interval > 1 ? `${everyNth(interval)} year` : "every year";
+    if (intersectionWeekday)
+      return `${intersectionWeekday} falling on ${months} ${intersectionDates}, ${yearly}`;
     if (row.bymonthday && isEveryMonthDay(row.bymonthday)) {
       return `all of ${months} ${yearly}`;
     }
@@ -740,9 +767,13 @@ function formatClosureRule(row: ScheduleData): string {
   if (row.freq === "MONTHLY") {
     const of = `of ${interval > 1 ? everyNth(interval) : "every"} month`;
     const inMonths = months ? ` in ${months}` : "";
+    if (intersectionWeekday)
+      return `${intersectionWeekday} falling on dates ${intersectionDates} ${of}${inMonths}`;
     if (row.bymonthday && isEveryMonthDay(row.bymonthday)) {
       return `every day${inMonths}`;
     }
+    const range = formatConsecutiveMonthDays(days);
+    if (range) return `${range} ${of}${inMonths}`;
     const when = days.length
       ? joinWithAnd(days.map(formatMonthDay))
       : formatByday(row.byday || "");
@@ -860,7 +891,12 @@ function formatClosures(closures: ScheduleData[], today: string | null) {
     { days: ScheduleData[]; rules: string[]; skipped: string[] }
   >();
   closures.forEach((row) => {
-    const note = row.description?.trim() || "";
+    const note =
+      row.description?.trim() ||
+      (row.occasion &&
+      !["COVID19", "CLOSURE", "Recurring closure"].includes(row.occasion)
+        ? row.occasion
+        : "");
     const group = byNote.get(note) || { days: [], rules: [], skipped: [] };
     const skipped = today
       ? (row.exdates || [])
@@ -1206,7 +1242,7 @@ export interface DaySchedule {
   // The same ranges in minutes since the start of the day.
   intervals: Interval[];
   // Set when special hours replace the regular hours on this date.
-  special: { label: string | null; closed: boolean } | null;
+  special: { label: string | null; closed: boolean; rule?: string } | null;
 }
 
 // The hours on one date (YYYY-MM-DD), for the calendar view.
@@ -1244,14 +1280,31 @@ export function getDaySchedule(
     Array.from(
       new Set(items.map((item) => item?.trim()).filter(Boolean)),
     ) as string[];
+  const label =
+    unique(
+      special.map(
+        (entry) =>
+          entry.description ||
+          (entry.occasion &&
+          !["COVID19", "CLOSURE", "Recurring closure"].includes(entry.occasion)
+            ? entry.occasion
+            : null),
+      ),
+    )[0] || null;
+  const unnamedClosure = !label
+    ? special.find((entry) => isRecurringClosure(entry))
+    : null;
   return {
     date,
     hours: intervals.map(formatInterval),
     intervals,
     special: special.length
       ? {
-          label: unique(special.map((entry) => entry.description))[0] || null,
+          label,
           closed: !open.length,
+          ...(unnamedClosure
+            ? { rule: formatClosureRule(unnamedClosure) }
+            : {}),
         }
       : null,
   };

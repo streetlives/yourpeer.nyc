@@ -71,7 +71,7 @@ describe("ServiceCalendar", () => {
         name: "Thursday, November 26: Closed (Thanksgiving)",
       }),
     ).toBeTruthy();
-    expect(screen.getByText("Special hours")).toBeTruthy();
+    expect(screen.getByText("Scheduled closure")).toBeTruthy();
   });
 
   it("starts on today and shows a tapped day's details", () => {
@@ -94,6 +94,35 @@ describe("ServiceCalendar", () => {
     expect(
       screen.getByRole("button", { name: "Friday, December 4: 9 AM–5 PM" }),
     ).toBeTruthy();
+  });
+
+  it("marks monthly closure dates and explains the selected day", () => {
+    render(
+      <ServiceCalendar
+        schedule={{ 3: [row({ weekday: 3, freq: "WEEKLY", byday: "WE" })] }}
+        specialHours={[
+          row({
+            closed: true,
+            opens_at: null as unknown as string,
+            closes_at: null as unknown as string,
+            freq: "MONTHLY",
+            bymonthday: "1,2,3,4,5,6,7",
+            description: null,
+          }),
+        ]}
+        now={new Date("2026-12-01T12:00:00-05:00")}
+      />,
+    );
+    const closedWednesday = screen.getByRole("button", {
+      name: "Wednesday, December 2: Closed (dates 1–7 of every month)",
+    });
+    expect(closedWednesday.textContent).toContain("×");
+    fireEvent.click(closedWednesday);
+    expect(screen.getByText("Closed (dates 1–7 of every month)")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Wednesday, December 9: 9 AM–5 PM" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Scheduled closure")).toBeTruthy();
   });
 });
 

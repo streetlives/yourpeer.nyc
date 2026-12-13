@@ -56,7 +56,8 @@ export function cellLines(day: DaySchedule, now: Date): string[] {
 
 function describeDay(day: DaySchedule): string {
   const hours = isOpen(day) ? day.hours.join(", ") : "Closed";
-  const label = day.special?.label ? ` (${day.special.label})` : "";
+  const detail = day.special?.label || day.special?.rule;
+  const label = detail ? ` (${detail})` : "";
   return `${hours}${label}`;
 }
 
@@ -91,6 +92,12 @@ export default function ServiceCalendar({
     days.find((day) => day.date === selected) ||
     getDaySchedule(schedule, specialHours, selected);
   const specialDays = days.filter((day) => day.special);
+  const hasClosures = specialDays.some(
+    (day) => day.special?.closed && !isOpen(day),
+  );
+  const hasSpecialHours = specialDays.some(
+    (day) => !day.special?.closed || isOpen(day),
+  );
   const selectedHeading = `${
     selected === today
       ? "Today"
@@ -146,6 +153,7 @@ export default function ServiceCalendar({
         ))}
         {days.map((day) => {
           const open = isOpen(day);
+          const scheduledClosure = day.special?.closed && !open;
           const isPast = day.date < today;
           return (
             <button
@@ -163,6 +171,7 @@ export default function ServiceCalendar({
                 open
                   ? "bg-success border-success text-dark"
                   : "bg-grey-100 border-transparent text-grey-700",
+                scheduledClosure && "bg-amber-100 text-dark",
                 day.special && "border-amber-500 border-2",
                 day.date === today && "font-bold",
                 day.date === selected && "ring-2 ring-inset ring-dark",
@@ -171,6 +180,11 @@ export default function ServiceCalendar({
             >
               <span>
                 {Number(day.date.slice(8))}
+                {scheduledClosure ? (
+                  <span className="ml-0.5 text-amber-800 font-bold" aria-hidden>
+                    ×
+                  </span>
+                ) : undefined}
                 {day.hours.length > 1 ? (
                   <span
                     className="hidden sm:inline ml-0.5 text-[10px] font-bold align-top"
@@ -202,7 +216,21 @@ export default function ServiceCalendar({
           <span className="inline-block w-3 h-3 rounded bg-grey-100" />
           <TranslatableText text="Closed" id="#service-calendar-Closed" />
         </span>
-        {specialDays.length > 0 && (
+        {hasClosures && (
+          <span className="flex items-center gap-1">
+            <span
+              aria-hidden
+              className="inline-flex w-3 h-3 items-center justify-center rounded bg-amber-100 border border-amber-500 text-amber-800 text-[10px] font-bold"
+            >
+              ×
+            </span>
+            <TranslatableText
+              text="Scheduled closure"
+              id="#service-calendar-ScheduledClosure"
+            />
+          </span>
+        )}
+        {hasSpecialHours && (
           <span className="flex items-center gap-1">
             <span className="inline-block w-3 h-3 rounded border-2 border-amber-500" />
             <TranslatableText
