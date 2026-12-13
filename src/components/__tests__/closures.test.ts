@@ -65,6 +65,51 @@ const august = row({
 const at = (isoLocal: string) => new Date(`${isoLocal}-05:00`);
 
 describe("closures that repeat", () => {
+  test("Christmas Saturday date bands describe and close only the three Saturdays after Christmas", () => {
+    const saturday: YourPeerLegacyScheduleData = {
+      6: [open(6, { opens_at: "10:00:00", closes_at: "12:00:00" })],
+    };
+    const christmasSaturdays = [
+      row({
+        closed: true,
+        occasion: "Christmas",
+        freq: "YEARLY",
+        byday: "SA",
+        bymonth: "12",
+        bymonthday: "26,27,28,29,30,31",
+      }),
+      row({
+        closed: true,
+        occasion: "Christmas",
+        freq: "YEARLY",
+        byday: "SA",
+        bymonth: "1",
+        bymonthday: "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15",
+      }),
+    ];
+    const summary = formatSchedule(saturday, christmasSaturdays);
+    expect(summary).toContain(
+      "Saturdays falling on December 26–31, every year",
+    );
+    expect(summary).toContain("Saturdays falling on January 1–15, every year");
+    expect(summary).toContain("(Christmas)");
+    for (const date of [
+      "2026-12-26",
+      "2027-01-02",
+      "2027-01-09",
+      "2028-01-01",
+      "2028-01-08",
+      "2028-01-15",
+    ]) {
+      expect(getDaySchedule(saturday, christmasSaturdays, date)).toMatchObject({
+        hours: [],
+        special: { closed: true, label: "Christmas" },
+      });
+    }
+    expect(
+      getDaySchedule(saturday, christmasSaturdays, "2027-01-16").hours,
+    ).not.toEqual([]);
+  });
   test.each<[string, ScheduleData[], string]>([
     ["every December 25", [christmas], "Closed every December 25 (Christmas)"],
     [

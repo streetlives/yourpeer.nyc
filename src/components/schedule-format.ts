@@ -738,8 +738,19 @@ function formatClosureRule(row: ScheduleData): string {
   const months = row.bymonth ? formatMonths(row.bymonth) : "";
   const days = parseList(row.bymonthday).map(Number);
   const interval = row.interval ?? 1;
+  // BYDAY and BYMONTHDAY intersect. A rule such as Saturdays in Dec 26–31
+  // must not be described as closed on every date in that range.
+  const intersectionWeekday =
+    row.byday && days.length
+      ? `${formatByday(row.byday)}${/^(MO|TU|WE|TH|FR|SA|SU)$/.test(row.byday) ? "s" : ""}`
+      : "";
+  const intersectionDates =
+    formatConsecutiveMonthDays(days)?.replace(/^dates /, "") ||
+    joinWithAnd(days.map(String));
   if (row.freq === "YEARLY") {
     const yearly = interval > 1 ? `${everyNth(interval)} year` : "every year";
+    if (intersectionWeekday)
+      return `${intersectionWeekday} falling on ${months} ${intersectionDates}, ${yearly}`;
     if (row.bymonthday && isEveryMonthDay(row.bymonthday)) {
       return `all of ${months} ${yearly}`;
     }
@@ -756,6 +767,8 @@ function formatClosureRule(row: ScheduleData): string {
   if (row.freq === "MONTHLY") {
     const of = `of ${interval > 1 ? everyNth(interval) : "every"} month`;
     const inMonths = months ? ` in ${months}` : "";
+    if (intersectionWeekday)
+      return `${intersectionWeekday} falling on dates ${intersectionDates} ${of}${inMonths}`;
     if (row.bymonthday && isEveryMonthDay(row.bymonthday)) {
       return `every day${inMonths}`;
     }
@@ -878,7 +891,12 @@ function formatClosures(closures: ScheduleData[], today: string | null) {
     { days: ScheduleData[]; rules: string[]; skipped: string[] }
   >();
   closures.forEach((row) => {
-    const note = row.description?.trim() || "";
+    const note =
+      row.description?.trim() ||
+      (row.occasion &&
+      !["COVID19", "CLOSURE", "Recurring closure"].includes(row.occasion)
+        ? row.occasion
+        : "");
     const group = byNote.get(note) || { days: [], rules: [], skipped: [] };
     const skipped = today
       ? (row.exdates || [])
@@ -1262,7 +1280,17 @@ export function getDaySchedule(
     Array.from(
       new Set(items.map((item) => item?.trim()).filter(Boolean)),
     ) as string[];
-  const label = unique(special.map((entry) => entry.description))[0] || null;
+  const label =
+    unique(
+      special.map(
+        (entry) =>
+          entry.description ||
+          (entry.occasion &&
+          !["COVID19", "CLOSURE", "Recurring closure"].includes(entry.occasion)
+            ? entry.occasion
+            : null),
+      ),
+    )[0] || null;
   const unnamedClosure = !label
     ? special.find((entry) => isRecurringClosure(entry))
     : null;
