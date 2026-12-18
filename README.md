@@ -19,6 +19,27 @@ NEXT_PUBLIC_GO_GETTA_PROD_URL=https://w6pkliozjh.execute-api.us-east-1.amazonaws
 NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=<insert a google maps API key here or contact us to get a development key>
 ```
 
+## Cognito configuration
+
+The app authenticates users against the production Cognito user pool described
+by the checked-in `src/amplify/amplify_outputs.json`, which is what the app uses
+when no `NEXT_PUBLIC_COGNITO_*` variables are set. To point a local or staging
+build at a different user pool (e.g. the staging pool), set any of these in
+`.env.local`:
+
+```
+NEXT_PUBLIC_COGNITO_USER_POOL_ID=<user pool id, e.g. us-east-1_StagingPool>
+NEXT_PUBLIC_COGNITO_USER_POOL_CLIENT_ID=<app client id for that pool>
+NEXT_PUBLIC_COGNITO_IDENTITY_POOL_ID=<optional identity pool id>
+NEXT_PUBLIC_COGNITO_REGION=<optional region; defaults to the checked-in aws_region>
+```
+
+The pool id and client id must be set together; setting one without the other
+is a configuration error and the app throws at startup. The identity pool is
+optional — nothing in the app uses AWS credentials, so it is omitted from the
+override unless explicitly provided, rather than silently keeping the
+production identity pool alongside a staging user pool.
+
 ## Feature flags
 
 `AI_SEARCH_ENABLED` controls the experimental AI search ("AI mode") feature. It
