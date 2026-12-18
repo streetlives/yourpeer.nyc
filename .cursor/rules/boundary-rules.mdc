@@ -1,0 +1,19 @@
+---
+description: Agent operational boundaries for shared branches, workflows and deployment accounts
+alwaysApply: true
+---
+
+# Agent operational boundaries
+
+- Work only on agent-created `mason/*` feature branches; open unmerged PRs to `main`. Never commit, push, merge, reset or delete `master`, `develop`, `main`, `staging` or another person's branch without explicit, action-specific user approval.
+- AWS work is limited to new staging account `804253134887`. Production and old staging (`710263499164`) are off-limits unless explicitly authorized for a specific action. Verify STS identity and explicit region/profile; never trust profile names alone.
+- Production frontend hosting, DNS and external providers are protected too. Inspect deployment triggers: docs-only default-branch merges can still deploy. Do not change production API endpoints or deployment bindings to work around account restrictions.
+- Do not edit existing team-owned workflows/actions without explicit approval, including cross-repo API `deploy-prod.yml`, `deploy-test-on-develop-merge.yml`, `ci.yml` and `.github/actions/*`.
+- Our API staging publishers (`publish-staging-artifact.yml`, `publish-staging-migrator.yml`) may only be edited on agent-created `mason/*` branches for review; coordinate with [API PR #295](https://github.com/streetlives/streetlives-api/pull/295) if still open.
+- Ask before deployments (including new-staging CDK), workflow dispatch/rerun, migrations, database mutations, merges, GitHub environment/secret/reviewer changes or ruleset changes. Never approve required-reviewer gates yourself.
+- Do not print, fetch for display, commit or put secret values in logs, PRs or chat; prefer metadata-only checks. No production/master credential fallback.
+- Pass these boundaries to all subagents; stop and ask if scope is unclear. Repo rules guide behavior; IAM and GitHub permissions provide enforcement.
+
+## Rationale
+
+[API PR #274](https://github.com/streetlives/streetlives-api/pull/274) and [PR #292](https://github.com/streetlives/streetlives-api/pull/292) were followed by old-staging 502/504 failures, repaired by [PR #294](https://github.com/streetlives/streetlives-api/pull/294). Isolate new-staging work and preserve the team's production/old-staging deployment paths.
