@@ -1,12 +1,11 @@
 import { Authenticator, useAuthenticator } from "@aws-amplify/ui-react";
-import { Amplify } from "aws-amplify";
-import outputs from "@/amplify/amplify_outputs.json";
+import { configureAmplify } from "@/components/amplify-config";
 import "@aws-amplify/ui-react/styles.css";
 import { getCurrentUser, signIn } from "aws-amplify/auth";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-Amplify.configure(outputs);
+configureAmplify();
 
 export function LoginPage() {
   const router = useRouter();

@@ -1,8 +1,7 @@
 "use client";
 
 import { Authenticator, useAuthenticator } from "@aws-amplify/ui-react";
-import { Amplify } from "aws-amplify";
-import outputs from "@/amplify/amplify_outputs.json";
+import { configureAmplify } from "@/components/amplify-config";
 import { UserCircle } from "lucide-react";
 import QuickExit from "@/components/quick-exit";
 import {
@@ -14,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-Amplify.configure(outputs);
+configureAmplify();
 
 function SignInNavbarLinkWrapper() {
   const { user, signOut } = useAuthenticator((context) => [context.user]);
