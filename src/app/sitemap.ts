@@ -13,9 +13,9 @@ import {
   LOCATION_ROUTE,
   PERSONAL_CARE_CATEGORY,
   RESOURCE_ROUTES,
+  ROOT_DOMAIN,
 } from "../components/common";
 
-const ROOT_DOMAIN = "https://yourpeer.nyc";
 const DEFAULT_CHANGE_FREQUENCY = "daily";
 const DEFAULT_SITEMAP_PROPERTIES = {
   changeFrequency: DEFAULT_CHANGE_FREQUENCY,

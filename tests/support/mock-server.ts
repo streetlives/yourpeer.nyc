@@ -33,12 +33,17 @@ const KNOWN_SLUGS: Record<string, string> = {
 
 /**
  * Slugs that have moved. The app calls /location-slug-redirects/:slug when
- * /locations-by-slug/:slug returns a non-200, and expects { slug: "new-slug" }
+ * /locations-by-slug/:slug returns a 404, and expects { slug: "new-slug" }
  * in response to issue a permanentRedirect.
  */
 const SLUG_REDIRECTS: Record<string, string> = {
   "old-community-support-nyc-midtown": "community-support-nyc-midtown",
+  // A location that went back to a slug it used to have.
+  "failing-location": "failing-location",
 };
+
+/** A slug whose location the API fails to load. */
+const FAILING_SLUG = "failing-location";
 
 /** Map requests for this search are delayed, to test what happens while the map loads. */
 const SLOW_MAP_SEARCH = "slow-map";
@@ -64,6 +69,10 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   // Returns 200 for known slugs, 404 otherwise (triggering the redirect lookup).
   if (url.startsWith("/locations-by-slug/")) {
     const slug = url.replace("/locations-by-slug/", "").split("?")[0];
+    if (slug === FAILING_SLUG) {
+      json(res, 500, JSON.stringify({ message: "Internal server error" }));
+      return;
+    }
     const fixtureFile = KNOWN_SLUGS[slug];
     if (fixtureFile) {
       json(res, 200, fixture(fixtureFile));

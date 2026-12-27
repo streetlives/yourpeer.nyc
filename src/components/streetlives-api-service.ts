@@ -849,21 +849,26 @@ export async function fetchLocationsDetailData(
 ): Promise<LocationDetailData> {
   const query_url = `${NEXT_PUBLIC_GO_GETTA_PROD_URL}/locations-by-slug/${slug}`;
   const response = await fetch(query_url);
-  if (response.status !== 200) {
-    const redirect_url = `${NEXT_PUBLIC_GO_GETTA_PROD_URL}/location-slug-redirects/${slug}`;
-    const redirect_res = await fetch(redirect_url);
-    const redirect_data = await redirect_res.json();
-
-    if (redirect_res.status && redirect_data.slug) {
-      permanentRedirect(`/locations/${redirect_data.slug}`);
-    }
-
-    if (response.status === 404) {
-      throw new Error404Response();
-    }
+  if (response.status === 200) {
+    return response.json();
+  }
+  // Only a missing slug can be an old one. A location that went back to a slug it used to have still
+  // has a redirect from it, so following redirects after an API error would loop.
+  if (response.status !== 404) {
     throw new Error5XXResponse();
   }
-  return response.json();
+
+  const redirect_url = `${NEXT_PUBLIC_GO_GETTA_PROD_URL}/location-slug-redirects/${slug}`;
+  const redirect_res = await fetch(redirect_url);
+  if (redirect_res.status === 200) {
+    const redirect_data = await redirect_res.json();
+    if (redirect_data.slug && redirect_data.slug !== slug) {
+      permanentRedirect(`/locations/${redirect_data.slug}`);
+    }
+  } else if (redirect_res.status !== 404) {
+    throw new Error5XXResponse();
+  }
+  throw new Error404Response();
 }
 
 export async function fetchComments(locationId: string): Promise<Comment[]> {

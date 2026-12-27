@@ -47,6 +47,7 @@ export const ROUTE_TO_CATEGORY_MAP: Record<string, CategoryNotNull> =
     ]),
   );
 
+export const ROOT_DOMAIN = "https://yourpeer.nyc";
 export const LOCATION_ROUTE = "locations";
 
 export const ABOUT_US_ROUTE = "about-us";

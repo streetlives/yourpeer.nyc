@@ -1,16 +1,17 @@
 // app/robots.txt/route.ts (Next.js 13+)
 import { NextResponse } from "next/server";
+import { ROOT_DOMAIN } from "@/components/common";
 
 export const dynamic = "force-dynamic";
 
-export function GET(request: Request) {
+export function GET() {
   console.log('"IS_PROD" in process.env', "IS_PROD" in process.env);
   const content =
     "IS_PROD" in process.env
       ? `
 User-agent: *
 Allow: /
-Sitemap: ${request.headers.get("host")}/sitemap.xml
+Sitemap: ${ROOT_DOMAIN}/sitemap.xml
     `.trim()
       : `
 User-agent: *
