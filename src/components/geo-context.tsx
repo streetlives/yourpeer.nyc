@@ -87,7 +87,7 @@ function logGeoEvent(
               election_district_water_areas,
             },
           } = geoAnalytics;
-          window["gtag"]("event", "geolocation", {
+          window["gtag"]?.("event", "geolocation", {
             googleNeighborhood,
             googleBorough,
             neighborhood,

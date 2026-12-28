@@ -10,6 +10,7 @@ import { GoogleAnalytics, GoogleTagManager } from "@next/third-parties/google";
 import type { Metadata, Viewport } from "next";
 import { CookiesProvider } from "next-client-cookies/server";
 import Script from "next/script";
+import { headers } from "next/headers";
 import { Toaster } from "sonner";
 import QueryClientProvider from "@/app/QueryClientProvider";
 import GTProdGuardScript from "@/components/gt-prod-guard-script";
@@ -31,11 +32,20 @@ const GOOGLE_ANALYTICS_MEASUREMENT_ID = process.env
 const NEXT_PUBLIC_GOOGLE_TAG_MANAGER_API_KEY = process.env
   .NEXT_PUBLIC_GOOGLE_TAG_MANAGER_API_KEY as string;
 
-export default function RootLayout({
+// Only these hosts may report to the GA4 property. Everything else that
+// serves this app - localhost, test.yourpeer.nyc, the Heroku previews, and
+// any clone of this public repo - was contaminating analytics, so it loads
+// no analytics at all.
+const ANALYTICS_HOSTS = new Set(["yourpeer.nyc", "feedback.yourpeer.nyc"]);
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const host = ((await headers()).get("host") ?? "").toLowerCase();
+  const isAnalyticsHost = ANALYTICS_HOSTS.has(host);
+
   return (
     <html lang="en" className={inter.className}>
       <head>
@@ -48,19 +58,23 @@ export default function RootLayout({
         <GTProdGuardScript />
       </head>
 
-      <Script
-        src={`https://www.googletagmanager.com/gtag/js?id=${NEXT_PUBLIC_GOOGLE_TAG_MANAGER_API_KEY}`}
-        strategy="afterInteractive"
-      />
-      <Script id="google-analytics" strategy="afterInteractive">
-        {`
+      {isAnalyticsHost && (
+        <>
+          <Script
+            src={`https://www.googletagmanager.com/gtag/js?id=${NEXT_PUBLIC_GOOGLE_TAG_MANAGER_API_KEY}`}
+            strategy="afterInteractive"
+          />
+          <Script id="google-analytics" strategy="afterInteractive">
+            {`
           window.dataLayer = window.dataLayer || [];
           function gtag(){window.dataLayer.push(arguments);}
           gtag('js', new Date());
 
           gtag('config', '${NEXT_PUBLIC_GOOGLE_TAG_MANAGER_API_KEY}');
         `}
-      </Script>
+          </Script>
+        </>
+      )}
 
       <body>
         <CookiesProvider>
@@ -71,8 +85,12 @@ export default function RootLayout({
           </LanguageTranslationProvider>
         </CookiesProvider>
         <Toaster />
-        <GoogleAnalytics gaId={GOOGLE_ANALYTICS_MEASUREMENT_ID} />
-        <GoogleTagManager gtmId="GTM-ND2QBSQH" />
+        {isAnalyticsHost && (
+          <>
+            <GoogleAnalytics gaId={GOOGLE_ANALYTICS_MEASUREMENT_ID} />
+            <GoogleTagManager gtmId="GTM-ND2QBSQH" />
+          </>
+        )}
       </body>
     </html>
   );

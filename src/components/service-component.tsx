@@ -97,7 +97,7 @@ export default function Service({
       );
 
   function logCustomAnalyticsEvent(isClickGoingToExpandService: boolean) {
-    window["gtag"]("event", "location_detail_service_header_click", {
+    window["gtag"]?.("event", "location_detail_service_header_click", {
       serviceId: service.id,
       serviceName: service.name,
       serviceCategory,

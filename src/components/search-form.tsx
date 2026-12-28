@@ -273,7 +273,7 @@ export default function SearchForm() {
   }
 
   function doSearchSubmit() {
-    window["gtag"]("event", "search_event", {
+    window["gtag"]?.("event", "search_event", {
       search_term: search,
     });
 
