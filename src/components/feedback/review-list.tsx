@@ -1,7 +1,12 @@
 "use client";
 
 import ReviewListItem from "@/components/feedback/review-list-item";
-import { fetchComments } from "@/components/streetlives-api-service";
+import {
+  fetchCommentContacts,
+  fetchComments,
+  mergeCommentContacts,
+} from "@/components/streetlives-api-service";
+import { useMemo } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { useAdminUser, useStuffUser } from "@/components/use-user-role";
@@ -48,12 +53,36 @@ export function ReviewList({
   const { isAdmin } = useAdminUser();
   const containerRef = useScrollContainer();
 
-  const { data, status, error } = useQuery({
+  const {
+    data: comments,
+    status,
+    error,
+  } = useQuery({
     queryKey: ["comments"],
     queryFn: () => fetchComments(locationId),
     select: (data) =>
       data?.filter((comment) => (isAdmin ? true : comment.hidden !== true)),
   });
+
+  // Fetched separately from the public comments, and only for viewers who may
+  // see the emails. The API decides who that is; these flags just skip a
+  // request that would be refused. gcTime 0 drops the emails from the query
+  // cache as soon as nothing on screen uses them.
+  const canSeeContacts = isAdmin === true || isStuffUser === true;
+  const { data: contacts } = useQuery({
+    queryKey: ["comment-contacts", locationId],
+    queryFn: () => fetchCommentContacts(locationId),
+    enabled: canSeeContacts,
+    gcTime: 0,
+    retry: false,
+  });
+
+  const data = useMemo(
+    () =>
+      comments &&
+      mergeCommentContacts(comments, canSeeContacts ? contacts : undefined),
+    [comments, contacts, canSeeContacts],
+  );
 
   return status === "pending" ? (
     <div className="p-4 flex flex-1 flex-col space-y-10 bg-white">
