@@ -19,7 +19,7 @@ import {
 import { headers } from "next/headers";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { MainComponent } from "@/components/main-component";
-import GTranslateWrapper from "@/components/gtranslate-wrapper";
+// import GTranslateWrapper from "@/components/gtranslate-wrapper";
 import { GeoCoordinatesProvider } from "@/components/geo-context";
 import GTProdGuardScript from "@/components/gt-prod-guard-script";
 import { fetchLocationsDetailData } from "@/components/streetlives-api-service";
@@ -63,7 +63,7 @@ export default async function LocationsLayout(props: {
   return (
     <>
       <GTProdGuardScript />
-      <GTranslateWrapper />
+      {  /*   <GTranslateWrapper /> */}
       <span>
         {RESOURCE_ROUTES.includes(route) ? (
           <>
